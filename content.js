@@ -737,179 +737,70 @@
 })();
 
 // === I18N EN/VI TOGGLE ===
-(() => {
-  const LANG_KEY = 'sc_tk_lang_v1';
-  if (!localStorage.getItem(LANG_KEY)) localStorage.setItem(LANG_KEY, 'en');
-  const getLang = () => localStorage.getItem(LANG_KEY) || 'en';
-
-  const PAIRS = Array(
-    Array('Bộ Công Cụ SoundCloud Master', 'SoundCloud Master Toolkit'),
-    Array('⚡ Bộ Công Cụ SoundCloud Master', '⚡ SoundCloud Master Toolkit'),
-    Array('Đang kết nối SoundCloud...', 'Connecting to SoundCloud...'),
-    Array('Bạn chưa đăng nhập SoundCloud!', 'Not logged into SoundCloud!'),
-    Array('Hãy bấm Play thử 1 bài bất kỳ rồi mở lại!', 'Play any track once, then reopen Toolkit!'),
-    Array('Lỗi xác thực: ', 'Auth Error: '),
-    Array('🔄 Đồng bộ', '🔄 Sync & Grab'),
-    Array('Đồng bộ', 'Sync & Grab'),
-    Array('❤️ Hàng đợi', '❤️ Queue'),
-    Array('Hàng đợi', 'Queue'),
-    Array('🗂️ Quản lý', '🗂️ Manager'),
-    Array('Quản lý', 'Manager'),
-    Array('🔀 Thứ tự', '🔀 Order'),
-    Array('Thứ tự', 'Order'),
-    Array('💾 Sao lưu', '💾 Backup'),
-    Array('Sao lưu', 'Backup'),
-    Array('Chọn chế độ đồng bộ hoặc hút nhạc:', 'Choose Sync Likes or Grab Screen tracks:'),
-    Array('Xin chào ', 'Hi '),
-    Array('1. Đồng bộ Liked Songs gốc → Likes 1, 2... (Riêng tư)', '1. Sync Native Likes → Likes 1, 2... (Private)'),
-    Array('Đồng bộ mục Likes ngay', 'Sync Likes Now'),
-    Array('2. Hút Playlist màn hình → Chuỗi độc lập (Không lo khóa)', '2. Grab Screen Playlist → Independent Series (Zero Ban)'),
-    Array('Tên chuỗi (VD: Playlist, Bass, Chill)', 'Series prefix (e.g. Playlist, Bass, Chill)'),
-    Array('Hút nhạc màn hình → Chuỗi', 'Grab Screen → Series'),
-    Array('Đang đọc danh sách nhạc trên màn hình...', 'Reading tracks on screen...'),
-    Array('Đang quét toàn bộ bài đã Like...', 'Scanning all Liked tracks...'),
-    Array('Không tìm thấy bài hát nào trên trang này!', 'No tracks found on this page!'),
-    Array('Trạng thái', 'Status'),
-    Array('Hoàn tất!', 'Done!'),
-    Array('Đã đồng bộ đủ!', 'All Synced!'),
-    Array('Số bài Likes', 'Liked Tracks'),
-    Array('Số bài xử lý', 'Processed Tracks'),
-    Array('Hoàn thành trong', 'Finished in'),
-    Array('Thời gian tiết kiệm', 'Time saved'),
-    Array('Playlist vừa cập nhật / tạo mới', 'Updated / Created Playlists'),
-    Array('Danh sách Playlist của bạn', 'Your Playlists'),
-    Array(' bài mới (Tổng ', ' new (Total '),
-    Array(' bài (0 bài mới)', ' tracks (0 new)'),
-    Array(' phút)', ' min)'),
-    Array(' bài chờ Like', ' tracks queued'),
-    Array('Xem / Xóa (', 'View / Edit ('),
-    Array('Ẩn', 'Hide'),
-    Array('Hàng đợi trống.', 'Queue is empty.'),
-    Array('Lọc tên bài...', 'Filter tracks...'),
-    Array('Xóa chọn', 'Remove'),
-    Array('Lưu hàng đợi bất cứ lúc nào; chạy thả tim sau khi hết khóa 5 ngày:', 'Queue anytime; run Drip after 5-day cooldown clears:'),
-    Array('+ Lưu Playlist vào Đợi', '+ Queue Screen'),
-    Array('Thả tim 25 bài', 'Drip 25 Now'),
-    Array('Tự chạy (Nghỉ 90p)', 'Auto (90m rest)'),
-    Array('Dừng / Xóa Đợi', 'Stop / Clear'),
-    Array('Đang tải danh sách playlist...', 'Loading playlists...'),
-    Array('Bấm tên Playlist (hoặc nút "▾ Mở bài") để chọn, Copy, Cut, xóa hoặc dời bài:', 'Click any Playlist (or "▾ Open") to select, Copy, Cut, delete or move tracks:'),
-    Array('▾ Mở bài', '▾ Open'),
-    Array('Chọn tất cả', 'Select All'),
-    Array('Chọn hết', 'Select All'),
-    Array('🔒 Khóa Riêng tư', '🔒 Make Private'),
-    Array('Khóa Riêng tư', 'Make Private'),
-    Array('🔗 Gộp Playlist', '🔗 Merge'),
-    Array('Gộp Playlist', 'Merge'),
-    Array('🗑️ Xóa Playlist', '🗑️ Delete'),
-    Array('Xóa Playlist', 'Delete'),
-    Array('Riêng tư', 'Private'),
-    Array('Công khai', 'Public'),
-    Array('Riêng', 'Priv'),
-    Array('Công', 'Pub'),
-    Array('← Quay lại DS', '← Back'),
-    Array('💾 Lưu vị trí', '💾 Save Order'),
-    Array('🔍 Tìm bài hát / nghệ sĩ trong playlist...', '🔍 Search track / artist in playlist...'),
-    Array('Dời mục chọn:', 'Move selected:'),
-    Array('⏫ Lên đầu', '⏫ Top'),
-    Array('⏬ Xuống cuối', '⏬ Bottom'),
-    Array('Vị trí #', 'Pos #'),
-    Array('Chuyển tới #', 'Move to #'),
-    Array('📋 Sao chép sang...', '📋 Copy to...'),
-    Array('✂️ Di chuyển sang...', '✂️ Cut / Move to...'),
-    Array('❤️ Thêm Yêu thích', '❤️ Queue Like'),
-    Array('🗑️ Xóa bài chọn', '🗑️ Delete Selected'),
-    Array('✨ + Tạo Playlist Riêng tư mới (Tên tùy chỉnh)...', '✨ + Create New Private Playlist (Custom Name)...'),
-    Array('Nhập tên Playlist mới tùy chỉnh...', 'Enter custom playlist name...'),
-    Array('✂️ Xác nhận Di chuyển (Cut)', '✂️ Confirm Move (Cut)'),
-    Array('📋 Xác nhận Sao chép (Copy)', '📋 Confirm Copy'),
-    Array('DI CHUYỂN (CUT): Chuyển xong tự xóa khỏi ', 'MOVE (CUT): Auto-remove from '),
-    Array('SAO CHÉP (COPY): Giữ nguyên bài gốc trong ', 'COPY: Keep originals in '),
-    Array(' bài | Đã chọn: ', ' tracks | Selected: '),
-    Array('Gộp chung thành 1 chuỗi khi chọn nhiều playlist (VD: Likes 1->4)', 'Chain multi-selected sets together (e.g. Likes 1->4)'),
-    Array('Đảo ngược thứ tự', 'Reverse Order'),
-    Array('⇅ Đảo ngược thứ tự', '⇅ Reverse Order'),
-    Array('Xáo trộn ngẫu nhiên', 'Shuffle Tracks'),
-    Array('🔀 Xáo trộn ngẫu nhiên', '🔀 Shuffle Tracks'),
-    Array('Hoàn tất! Tải lại trang (F5) để xem thứ tự mới.', 'Done! Refresh page (F5) to see new order.'),
-    Array('Tích chọn nguồn muốn sao lưu (Mục Likes gốc hoặc Playlist tự chọn):', 'Tick sources to backup (Native Likes or custom Playlists):'),
-    Array('Toàn bộ Liked Songs gốc của tôi', 'All My Native Liked Songs'),
-    Array('Xuất .CSV (Excel / Sheets)', 'Export .CSV (Excel / Sheets)'),
-    Array('Xuất .TXT (Danh sách + Link)', 'Export .TXT (List + Links)'),
-    Array('Xuất Link thuần (yt-dlp)', 'Export Raw URLs (yt-dlp)')
-  );
-
-  window.__SC_APPLY_LANG__ = (root) => {
-    if (!root) return;
-    const isEn = getLang() === 'en';
-    const mapStr = (s) => {
-      if (!s) return s;
-      let out = s;
-      for (let i = 0; i < PAIRS.length; i++) {
-        const vi = PAIRS.at(i).at(0), en = PAIRS.at(i).at(1);
-        const from = isEn ? vi : en, to = isEn ? en : vi;
-        if (out.indexOf(from) !== -1) out = out.split(from).join(to);
+((PAIRS, R_EN, R_VI) => {
+    const LANG_KEY = 'sc_tk_lang_v1';
+    if (!localStorage.getItem(LANG_KEY)) localStorage.setItem(LANG_KEY, 'en');
+    const applyLang = (root) => {
+      if (!root) return;
+      const isEn = (localStorage.getItem(LANG_KEY) || 'en') === 'en';
+      const rules = isEn ? R_EN : R_VI;
+      const mapStr = (s) => {
+        if (!s) return s;
+        let o = s;
+        // QUAN TRỌNG: Chạy từ điển cụm từ cố định TRƯỚC khi đổi số "25 bài -> 25 tracks"!
+        for (let i = 0; i < PAIRS.length; i++) {
+          const vi = PAIRS.at(i).at(0), en = PAIRS.at(i).at(1);
+          const from = isEn ? vi : en, to = isEn ? en : vi;
+          if (o.indexOf(from) !== -1) o = o.split(from).join(to);
+        }
+        for (let i = 0; i < rules.length; i++) {
+          o = o.replace(new RegExp(rules.at(i).at(0), 'g'), rules.at(i).at(1));
+        }
+        return o;
+      };
+      const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+      let nd;
+      while ((nd = w.nextNode())) {
+        if (nd.parentElement && nd.parentElement.id === 'sc-lang-btn') continue;
+        const nv = mapStr(nd.nodeValue);
+        if (nv !== nd.nodeValue) nd.nodeValue = nv;
       }
-      if (isEn) out = out.replace(/(\d+)\s+bài\b/g, '$1 tracks');
-      else out = out.replace(/(\d+)\s+tracks\b/g, '$1 bài');
-      return out;
+      root.querySelectorAll('input[placeholder]').forEach((inp) => {
+        const np = mapStr(inp.placeholder);
+        if (np !== inp.placeholder) inp.placeholder = np;
+      });
     };
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
-    let nd;
-    while ((nd = walker.nextNode())) {
-      if (nd.parentElement && nd.parentElement.id === 'sc-lang-btn') continue;
-      const nv = mapStr(nd.nodeValue);
-      if (nv !== nd.nodeValue) nd.nodeValue = nv;
-    }
-    root.querySelectorAll('input[placeholder]').forEach((inp) => {
-      const np = mapStr(inp.placeholder);
-      if (np !== inp.placeholder) inp.placeholder = np;
-    });
-  };
-})();
-(() => {
-  const LANG_KEY = 'sc_tk_lang_v1';
-  const attachToggle = (ui) => {
-    if (!ui || ui.dataset.i18nReady) return;
-    ui.dataset.i18nReady = '1';
-    const hdr = ui.firstElementChild;
-    if (hdr) {
-      const clsBtn = hdr.lastElementChild;
-      const rightWrap = document.createElement('div');
-      rightWrap.style.cssText = 'display:flex;align-items:center;gap:6px';
-      const lgBtn = document.createElement('button');
-      lgBtn.id = 'sc-lang-btn';
-      const syncLbl = () => {
-        const cur = (localStorage.getItem(LANG_KEY) || 'en').toUpperCase();
-        lgBtn.textContent = cur;
-        lgBtn.title = cur === 'EN' ? 'Click to switch to Vietnamese (VI)' : 'Bấm để chuyển sang Tiếng Anh (EN)';
-      };
-      lgBtn.style.cssText = 'background:#ff5500;color:#fff;border:none;border-radius:4px;padding:2px 8px;cursor:pointer;font:700 11px/1.4 sans-serif;letter-spacing:0.5px';
-      syncLbl();
-      lgBtn.onclick = (e) => {
-        e.stopPropagation();
-        const nxt = (localStorage.getItem(LANG_KEY) || 'en') === 'en' ? 'vi' : 'en';
-        localStorage.setItem(LANG_KEY, nxt);
-        syncLbl();
-        window.__SC_APPLY_LANG__(ui);
-      };
-      rightWrap.appendChild(lgBtn);
-      if (clsBtn) rightWrap.appendChild(clsBtn);
-      hdr.appendChild(rightWrap);
-    }
-    let busy = false;
-    const run = () => {
-      if (busy) return;
-      busy = true;
-      window.__SC_APPLY_LANG__(ui);
-      busy = false;
+    const attach = (ui) => {
+      if (!ui || ui.dataset.i18nReady) return;
+      ui.dataset.i18nReady = '1';
+      const hdr = ui.firstElementChild;
+      if (hdr) {
+        const clsBtn = hdr.lastElementChild;
+        const wrap = document.createElement('div');
+        wrap.style.cssText = 'display:flex;align-items:center;gap:6px';
+        const lg = document.createElement('button');
+        lg.id = 'sc-lang-btn';
+        const sync = () => {
+          const c = (localStorage.getItem(LANG_KEY) || 'en').toUpperCase();
+          lg.textContent = c;
+          lg.title = c === 'EN' ? 'Switch to Vietnamese (VI)' : 'Chuyển sang Tiếng Anh (EN)';
+        };
+        lg.style.cssText = 'background:#ff5500;color:#fff;border:none;border-radius:4px;padding:2px 8px;cursor:pointer;font:700 11px/1.4 sans-serif';
+        sync();
+        lg.onclick = (e) => {
+          e.stopPropagation();
+          localStorage.setItem(LANG_KEY, (localStorage.getItem(LANG_KEY) || 'en') === 'en' ? 'vi' : 'en');
+          sync();
+          applyLang(ui);
+        };
+        wrap.appendChild(lg);
+        if (clsBtn) wrap.appendChild(clsBtn);
+        hdr.appendChild(wrap);
+      }
+      let busy = false;
+      const run = () => { if (busy) return; busy = true; applyLang(ui); busy = false; };
+      new MutationObserver(run).observe(ui, { childList: true, subtree: true, characterData: true });
+      run();
     };
-    new MutationObserver(run).observe(ui, { childList: true, subtree: true, characterData: true });
-    run();
-  };
-
-  setInterval(() => {
-    const ui = document.getElementById('sc-tk');
-    if (ui) attachToggle(ui);
-  }, 150);
-})();
+    setInterval(() => { const ui = document.getElementById('sc-tk'); if (ui) attach(ui); }, 120);
+  })([["Bấm tên Playlist (hoặc nút \"▾ Mở bài\") để chọn, Copy, Cut, xóa hoặc dời bài:","Click any Playlist (or \"▾ Open\") to select, Copy, Cut, delete or reorder tracks:"],["Tích chọn nguồn muốn sao lưu (Mục Likes gốc hoặc Playlist tự chọn):","Tick sources to backup (Native Likes or custom Playlists):"],["Lưu hàng đợi bất cứ lúc nào; chạy thả tim sau khi hết khóa 5 ngày:","Queue anytime; run Drip after 5-day cooldown clears:"],["Gộp chung thành 1 chuỗi khi chọn nhiều playlist (VD: Likes 1->4)","Chain multi-selected sets together (e.g. Likes 1->4)"],["2. Hút Playlist màn hình → Chuỗi độc lập (Không lo khóa)","2. Grab Screen Playlist → Independent Series (Zero Ban)"],["1. Đồng bộ Liked Songs gốc → Likes 1, 2... (Riêng tư)","1. Sync Native Likes → Likes 1, 2... (Private)"],["✨ + Tạo Playlist Riêng tư mới (Tên tùy chỉnh)...","✨ + Create New Private Playlist (Custom Name)..."],["Hoàn tất! Tải lại trang (F5) để xem thứ tự mới.","Done! Refresh page (F5) to see new order."],["Không tìm thấy bài hát nào trên trang này!","No tracks found on this page!"],["SAO CHÉP (COPY): Giữ nguyên bài gốc trong ","COPY: Keep originals in "],["🔍 Tìm bài hát / nghệ sĩ trong playlist...","🔍 Search track / artist in playlist..."],["Hãy bấm Play thử 1 bài bất kỳ rồi mở lại!","Play any track once, then reopen Toolkit!"],["DI CHUYỂN (CUT): Chuyển xong tự xóa khỏi ","MOVE (CUT): Auto-remove from "],["Đang đọc danh sách nhạc trên màn hình...","Reading tracks on current screen..."],["Chọn Playlist đích để chuyển bài sang:","Select destination playlist:"],["Tên chuỗi (VD: Playlist, Bass, Chill)","Series prefix (e.g. Playlist, Bass, Chill)"],["Tải lại trang (F5) để xem thứ tự mới.","Refresh page (F5) to see new order."],["Chọn chế độ đồng bộ hoặc hút nhạc:","Choose Sync Likes or Grab Screen tracks:"],["Nhập tên Playlist mới tùy chỉnh...","Enter custom playlist name..."],["Hàng đợi trống - đã Like đủ 100%!","Queue empty - 100% Liked!"],["Đang quét toàn bộ bài đã Like...","Scanning all Liked tracks..."],["Hãy tích chọn ít nhất 1 bài hát!","Please select at least 1 track!"],["Playlist vừa cập nhật / tạo mới","Updated / Created Playlists"],["Toàn bộ Liked Songs gốc của tôi","All My Native Liked Songs"],["⚡ Bộ Công Cụ SoundCloud Master","⚡ SoundCloud Master Toolkit"],["Bạn chưa đăng nhập SoundCloud!","Not logged into SoundCloud!"],["Đang tải danh sách playlist...","Loading playlists..."],["Hãy tích chọn ít nhất 1 nguồn!","Please tick at least 1 source!"],["Bộ Công Cụ SoundCloud Master","SoundCloud Master Toolkit"],["Xuất .TXT (Danh sách + Link)","Export .TXT (List + Links)"],["Hãy tích chọn ít nhất 1 bài!","Please select at least 1 track!"],["Đang đối chiếu mục Likes...","Checking existing Likes..."],["✂️ Xác nhận Di chuyển (Cut)","✂️ Confirm Move (Cut)"],["📋 Xác nhận Sao chép (Copy)","📋 Confirm Copy"],["Đang kết nối SoundCloud...","Connecting to SoundCloud..."],["Danh sách Playlist của bạn","Your Playlists"],["Xuất .CSV (Excel / Sheets)","Export .CSV (Excel / Sheets)"],["Hút nhạc màn hình → Chuỗi","Grab Screen → Series"],["Xuất Link thuần (yt-dlp)","Export Raw URLs (yt-dlp)"],["HOÀN TẤT 100% HÀNG ĐỢI!","100% QUEUE COMPLETED!"],["Đồng bộ mục Likes ngay","Sync Native Likes Now"],["+ Lưu Playlist vào Đợi","+ Queue Screen"],["🔀 Xáo trộn ngẫu nhiên","🔀 Shuffle Tracks"],["✂️ Di chuyển sang...","✂️ Cut / Move to..."],["Thời gian tiết kiệm","Time saved"],["Không thấy bài nào!","No tracks found!"],["Xáo trộn ngẫu nhiên","Shuffle Tracks"],["📋 Sao chép sang...","📋 Copy to..."],["▶ Thả tim 25 tracks","▶ Drip 25 Now"],["Tự chạy (Nghỉ 90p)","Auto (90m rest)"],["Đã tải Link thuần!","Raw URLs downloaded!"],["⇅ Đảo ngược thứ tự","⇅ Reverse Order"],["Đã Like từ trước!","Already Liked!"],["❤️ Thêm Yêu thích","❤️ Queue Like"],["Thả tim 25 tracks","Drip 25 Now"],["Hoàn thành trong","Finished in"],["Đảo ngược thứ tự","Reverse Order"],["🗑️ Xóa bài chọn","🗑️ Delete Selected"],["🔒 Khóa Riêng tư","🔒 Make Private"],["🗑️ Xóa Playlist","🗑️ Delete"],["▶ Thả tim 25 bài","▶ Drip 25 Now"],["Hàng đợi trống.","Queue is empty."],["🔗 Gộp Playlist","🔗 Merge"],["Playlist trống.","Playlist is empty."],["Đã đồng bộ đủ!","All Synced!"],["Thả tim 25 bài","Drip 25 Now"],["Dừng / Xóa Đợi","Stop / Clear"],["Lọc tên bài...","Filter tracks..."],["Khóa Riêng tư","Make Private"],["← Quay lại DS","← Back"],["💾 Lưu vị trí","💾 Save Order"],["Dời mục chọn:","Move selected:"],["Số bài Likes","Liked Tracks"],["Số bài xử lý","Processed Tracks"],["Gộp Playlist","Merge"],["Xóa Playlist","Delete"],["⏬ Xuống cuối","⏬ Bottom"],["Chuyển tới #","Move to #"],["Chọn tất cả","Select All"],["❤️ Hàng đợi","❤️ Queue"],["🗂️ Quản lý","🗂️ Manager"],["Trạng thái","Status"],["🔄 Đồng bộ","🔄 Sync & Grab"],["💾 Sao lưu","💾 Backup"],["Hoàn tất!","Done!"],["⏫ Lên đầu","⏫ Top"],["🔀 Thứ tự","🔀 Order"],["Công khai","Public"],["Xin chào ","Hi "],["Xóa chọn","Remove"],["Vị trí #","Pos #"],["▾ Mở bài","▾ Open"],["Chọn hết","Select All"],["Hàng đợi","Queue"],["Riêng tư","Private"],["Thả tim ","Drip "],["Đồng bộ","Sync & Grab"],["Quản lý","Manager"],["Sao lưu","Backup"],["Thứ tự","Order"],["Riêng","Priv"],["Công","Pub"]],[["Đã tải (\\d+) playlist\\. Tích chọn để quản lý:","Loaded $1 playlists. Tick to manage:"],["Đã tải (\\d+) playlist\\. Tích chọn để đảo / trộn:","Loaded $1 playlists. Tick to reverse / shuffle:"],["Đã mở \"([^\"]+)\"\\. Tích chọn bài hát để chuyển, Like, xóa hoặc dời vị trí:","Opened \"$1\". Select tracks to copy, cut, queue like, delete or reorder:"],["Đang tải danh sách bài hát của \"([^\"]+)\"\\.\\.\\.","Loading tracks in \"$1\"..."],["Đang tải tên bài hát \\(([^)]+)\\)\\.\\.\\.","Fetching track titles ($1)..."],["Đã thêm (\\d+) bài mới vào bộ Likes!","Synced $1 new tracks into Likes sets!"],["Toàn bộ (\\d+) bài Like đã đồng bộ đủ!","All $1 Liked tracks are already synced!"],["Đã gộp (\\d+) bài mới vào chuỗi \"([^\"]+)\"! \\(Bỏ qua (\\d+) trùng\\)","Merged $1 new tracks into \"$2\"! (Skipped $3 dupes)"],["Đã gộp (\\d+) bài mới vào chuỗi \"([^\"]+)\"!","Merged $1 new tracks into \"$2\"!"],["Đã có đủ trong chuỗi \"([^\"]+)\"!","All tracks already in \"$1\" series!"],["Đang gộp vào (.+) \\((\\d+)/450 bài\\)\\.\\.\\.","Packing $1 ($2/450 tracks)..."],["Đang tạo mới (.+) \\((\\d+) bài\\)\\.\\.\\.","Creating $1 ($2 tracks)..."],["Đã lưu (\\d+) bài vào Đợi!","Queued $1 tracks!"],["Đã đưa (\\d+) bài vào tab \"[^\"]+\" Like an toàn!","Added $1 tracks to Safe Like Queue!"],["Đã Sao chép \\(Copy\\) (\\d+) bài sang \"([^\"]+)\"!","Copied $1 tracks to \"$2\"!"],["Đã Di chuyển \\(Cut\\) (\\d+) bài sang \"([^\"]+)\"!","Moved (Cut) $1 tracks to \"$2\"!"],["Đã xóa (\\d+) bài!","Deleted $1 tracks!"],["Đã dời (\\d+) bài! Bấm \"[^\"]+\" góc trên để lưu lên SoundCloud\\.","Moved $1 tracks! Click \"Save Order\" above to apply."],["Đã lưu vị trí mới thành công! \\(Tải lại trang F5 để thấy ngoài giao diện web\\)","Saved new track order! (Refresh F5 to view on page)"],["Đã tải (CSV|TXT) \\((\\d+) bài\\)!","Downloaded $1 ($2 tracks)!"],["Quét Liked Songs\\.\\.\\. \\((\\d+) bài\\)","Scanning Liked Songs... ($1 tracks)"],["Đang đọc playlist (.+)\\.\\.\\.","Reading playlist $1..."],["Xem / Xóa \\((\\d+)\\)","View / Edit ($1)"],["(\\d+) bài chờ Like","$1 tracks queued"],["(\\d+) bài \\| Đã chọn: (\\d+)","$1 tracks | Selected: $2"],["\\+(\\d+) bài mới \\(Tổng (\\d+)\\)","+$1 new (Total $2)"],["(\\d+) bài \\(0 bài mới\\)","$1 tracks (0 new)"],["(\\d+)\\s+bài\\b","$1 tracks"],["(\\d+)\\s+phút\\)","$1 min)"]],[["Loaded (\\d+) playlists\\. Tick to manage:","Đã tải $1 playlist. Tích chọn để quản lý:"],["Loaded (\\d+) playlists\\. Tick to reverse / shuffle:","Đã tải $1 playlist. Tích chọn để đảo / trộn:"],["Opened \"([^\"]+)\"\\. Select tracks to copy, cut, queue like, delete or reorder:","Đã mở \"$1\". Tích chọn bài hát để chuyển, Like, xóa hoặc dời vị trí:"],["View / Edit \\((\\d+)\\)","Xem / Xóa ($1)"],["(\\d+) tracks queued","$1 bài chờ Like"],["(\\d+) tracks \\| Selected: (\\d+)","$1 bài | Đã chọn: $2"],["\\+(\\d+) new \\(Total (\\d+)\\)","+$1 bài mới (Tổng $2)"],["(\\d+) tracks \\(0 new\\)","$1 bài (0 bài mới)"],["(\\d+)\\s+tracks\\b","$1 bài"],["(\\d+)\\s+min\\)","$1 phút)"]]);
