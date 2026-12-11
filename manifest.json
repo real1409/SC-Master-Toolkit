@@ -1,0 +1,24 @@
+{
+  "manifest_version": 3,
+  "name": "SC Master Toolkit (VN)",
+  "version": "2.1.0",
+  "description": "Đồng bộ Likes, Hút Playlist, Hàng đợi Like, Quản lý, Đảo/Trộn & Sao lưu SoundCloud.",
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "*://*.soundcloud.com/*",
+    "*://api-v2.soundcloud.com/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "*://*.soundcloud.com/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}
