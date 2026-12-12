@@ -1579,3 +1579,1524 @@ setTimeout((() => {
   };
   setInterval(fixDom, 100);
 })();
+
+// === PIN, SIDEBAR DOCK & ALWAYS-ON-TOP POPUP ===
+(() => {
+  const PIN_KEY = 'sc_tk_pinned_v1';
+  const DOCK_KEY = 'sc_tk_docked_v1';
+  const WIDTH_KEY = 'sc_tk_dock_w_v1';
+  const getDockW = () => Math.max(330, Math.min(560, parseInt(localStorage.getItem(WIDTH_KEY) || '375', 10)));
+
+  const syncPageSqueeze = (active, wPx) => {
+    let stEl = document.getElementById('sc-tk-dock-css');
+    if (!active) {
+      if (stEl) stEl.remove();
+      return;
+    }
+    if (!stEl) {
+      stEl = document.createElement('style');
+      stEl.id = 'sc-tk-dock-css';
+      document.head.appendChild(stEl);
+    }
+    // Ép toàn bộ khung 1240px cố định, banner, header và player của SoundCloud tự động co gọn vừa khít phần màn hình còn lại!
+    stEl.textContent = [
+      'html { margin-right: ' + wPx + 'px !important; overflow-x: hidden !important; }',
+      'body, #app { max-width: 100% !important; overflow-x: hidden !important; }',
+      'header.header, .playControls, .playControls__inner, .announcements, [class*="announcement"] { right: ' + wPx + 'px !important; width: auto !important; max-width: calc(100vw - ' + wPx + 'px) !important; }',
+      '.l-container, .l-fluid-fixed, .sc-ClassicLayout, .search, .collection, .stream, .listenDetails { width: 100% !important; max-width: calc(100vw - ' + (wPx + 32) + 'px) !important; box-sizing: border-box !important; }'
+    ].join('\n');
+  };
+
+  window.__SC_APPLY_LAYOUT__ = (ui) => {
+    if (!ui || ui._inPip) {
+      syncPageSqueeze(false, 0);
+      return;
+    }
+    const isDocked = localStorage.getItem(DOCK_KEY) === '1';
+    const isMin = ui.dataset.minimized === '1';
+    const hdr = ui.firstElementChild;
+
+    if (hdr) {
+      hdr.style.borderBottom = isMin ? 'none' : '1px solid #2c2c2c';
+      hdr.style.paddingBottom = isMin ? '0px' : '7px';
+    }
+
+    if (isDocked && !isMin) {
+      const w = getDockW();
+      ui.style.position = 'fixed';
+      ui.style.top = '0px';
+      ui.style.right = '0px';
+      ui.style.left = 'auto';
+      ui.style.bottom = '0px';
+      ui.style.height = '100vh';
+      ui.style.maxHeight = '100vh';
+      ui.style.width = w + 'px';
+      ui.style.boxSizing = 'border-box';
+      ui.style.borderRadius = '0';
+      ui.style.borderTop = 'none';
+      ui.style.borderRight = 'none';
+      ui.style.borderBottom = 'none';
+      ui.style.borderLeft = '2px solid #ff5500';
+      const bodyEl = ui.lastElementChild;
+      if (bodyEl) bodyEl.style.maxHeight = 'calc(100vh - 175px)';
+      syncPageSqueeze(true, w);
+    } else if (isDocked && isMin) {
+      // Nếu đang ở chế độ Thanh bên mà bấm Thu gọn (-): Thu thành thanh nhỏ gọn góc trên phải và trả lại 100% màn hình cho SoundCloud!
+      ui.style.position = 'fixed';
+      ui.style.top = '8px';
+      ui.style.right = '12px';
+      ui.style.left = 'auto';
+      ui.style.bottom = 'auto';
+      ui.style.height = 'auto';
+      ui.style.maxHeight = 'none';
+      ui.style.width = '320px';
+      ui.style.borderRadius = '9px';
+      ui.style.border = '1px solid #ff5500';
+      syncPageSqueeze(false, 0);
+    } else {
+      ui.style.position = 'fixed';
+      ui.style.top = ui.dataset.dragTop || '52px';
+      ui.style.right = ui.dataset.dragLeft ? 'auto' : '18px';
+      ui.style.left = ui.dataset.dragLeft || 'auto';
+      ui.style.bottom = 'auto';
+      ui.style.height = 'auto';
+      ui.style.maxHeight = '85vh';
+      ui.style.width = isMin ? '320px' : '400px';
+      ui.style.boxSizing = 'border-box';
+      ui.style.borderRadius = '11px';
+      ui.style.border = '1px solid #ff5500';
+      const bodyEl = ui.lastElementChild;
+      if (bodyEl) bodyEl.style.maxHeight = '58vh';
+      syncPageSqueeze(false, 0);
+    }
+  };
+
+  // Gắn thanh nắm kéo mép trái để người dùng tự kéo rộng/hẹp Thanh bên tùy thích!
+  window.__SC_ENABLE_RESIZE__ = (ui) => {
+    if (!ui || ui.querySelector('#sc-tk-resizer')) return;
+    const rz = document.createElement('div');
+    rz.id = 'sc-tk-resizer';
+    rz.title = 'Drag to resize sidebar width';
+    rz.style.cssText = 'position:absolute;top:0;left:-4px;width:8px;height:100%;cursor:ew-resize;z-index:10';
+    let resizing = false;
+    rz.addEventListener('mousedown', (e) => {
+      if (localStorage.getItem(DOCK_KEY) !== '1' || ui.dataset.minimized === '1') return;
+      resizing = true; e.preventDefault();
+    });
+    window.addEventListener('mousemove', (e) => {
+      if (!resizing) return;
+      const newW = Math.max(330, Math.min(560, window.innerWidth - e.clientX));
+      localStorage.setItem(WIDTH_KEY, String(newW));
+      window.__SC_APPLY_LAYOUT__(ui);
+    });
+    window.addEventListener('mouseup', () => { resizing = false; });
+    ui.appendChild(rz);
+  };
+
+  window.__SC_ENABLE_DRAG__ = (ui, hdr) => {
+    if (!hdr || hdr.dataset.dragReady) return;
+    hdr.dataset.dragReady = '1';
+    hdr.style.cursor = 'move';
+    hdr.style.userSelect = 'none';
+    let dragging = false, sx = 0, sy = 0, ox = 0, oy = 0;
+    hdr.addEventListener('mousedown', (e) => {
+      if (e.target.tagName === 'BUTTON' || (localStorage.getItem(DOCK_KEY) === '1' && ui.dataset.minimized !== '1') || ui._inPip) return;
+      dragging = true;
+      const rect = ui.getBoundingClientRect();
+      sx = e.clientX; sy = e.clientY; ox = rect.left; oy = rect.top;
+      e.preventDefault();
+    });
+    window.addEventListener('mousemove', (e) => {
+      if (!dragging) return;
+      const nx = Math.max(0, Math.min(window.innerWidth - 140, ox + (e.clientX - sx)));
+      const ny = Math.max(0, Math.min(window.innerHeight - 48, oy + (e.clientY - sy)));
+      ui.dataset.dragLeft = nx + 'px';
+      ui.dataset.dragTop = ny + 'px';
+      ui.style.left = nx + 'px';
+      ui.style.top = ny + 'px';
+      ui.style.right = 'auto';
+    });
+    window.addEventListener('mouseup', () => { dragging = false; });
+  };
+
+  setInterval(() => {
+    const ui = document.getElementById('sc-tk');
+    if (!ui) { syncPageSqueeze(false, 0); return; }
+    const isEn = (localStorage.getItem('sc_tk_lang_v1') || 'en') === 'en';
+    const w = document.createTreeWalker(ui, NodeFilter.SHOW_TEXT, null);
+    let nd;
+    while ((nd = w.nextNode())) {
+      const v = nd.nodeValue;
+      if (!v) continue;
+      if (isEn && v.indexOf('Bỏ Like mục chọn') !== -1) nd.nodeValue = v.split('💔 Bỏ Like mục chọn').join('💔 Unlike Selected').split('Bỏ Like mục chọn').join('Unlike Selected');
+      else if (!isEn && v.indexOf('Unlike Selected') !== -1) nd.nodeValue = v.split('💔 Unlike Selected').join('💔 Bỏ Like mục chọn').split('Unlike Selected').join('Bỏ Like mục chọn');
+    }
+  }, 150);
+
+  setTimeout(() => {
+    if ((localStorage.getItem(PIN_KEY) === '1' || localStorage.getItem(DOCK_KEY) === '1') && !document.getElementById('sc-tk') && typeof window.__SC_TOGGLE__ === 'function') {
+      window.__SC_TOGGLE__();
+    }
+  }, 1000);
+})();
+(() => {
+  const PIN_KEY = 'sc_tk_pinned_v1';
+  const DOCK_KEY = 'sc_tk_docked_v1';
+  let pipWin = null;
+
+  const mkIconBtn = (txt, title, onClick) => {
+    const b = document.createElement('button');
+    b.textContent = txt;
+    b.title = title;
+    b.style.cssText = 'background:#262626;color:#ddd;border:1px solid #3a3a3a;border-radius:4px;padding:1px 6px;cursor:pointer;font:700 11.5px/1.4 sans-serif;transition:0.12s';
+    b.onclick = (e) => { e.stopPropagation(); onClick(b); };
+    return b;
+  };
+
+  // Hàm bật/tắt Thu gọn chuẩn xác (chỉ ẩn nav/status/body, bỏ qua thanh kéo resizer, tự trả lại chiều cao mượt mà)
+  const setMinimized = (ui, minState, minBtn) => {
+    ui.dataset.minimized = minState ? '1' : '0';
+    Array.from(ui.children).forEach((ch, idx) => {
+      if (idx === 0 || ch.id === 'sc-tk-resizer') return;
+      if (minState) {
+        ch.dataset.prevDisp = ch.style.display || '';
+        ch.style.display = 'none';
+      } else {
+        ch.style.display = idx === 1 ? 'grid' : (idx === 3 ? 'flex' : 'block');
+      }
+    });
+    if (minBtn) minBtn.textContent = minState ? '➕' : '–';
+    window.__SC_APPLY_LAYOUT__(ui);
+  };
+
+  const openPopout = async (ui, minBtn) => {
+    if (pipWin && !pipWin.closed) { pipWin.close(); return; }
+    // Nếu bảng đang bị Thu gọn (-), tự động bung đầy đủ nội dung ra trước khi đưa sang Pop-up để không bị đen màn hình!
+    if (ui.dataset.minimized === '1') setMinimized(ui, false, minBtn);
+
+    if ('documentPictureInPicture' in window) {
+      try {
+        pipWin = await window.documentPictureInPicture.requestWindow({ width: 425, height: 640 });
+        pipWin.document.body.style.cssText = 'margin:0;background:#141414;color:#eee;overflow:hidden;font-family:sans-serif';
+        ui._inPip = true;
+        window.__SC_APPLY_LAYOUT__(null);
+        ui.style.cssText = 'position:static;width:100%;height:100vh;max-height:100vh;box-sizing:border-box;background:#141414;color:#eee;padding:12px;display:flex;flex-direction:column;gap:9px;border:none';
+        const bodyEl = ui.querySelector('div[style*="overflow-y"]') || ui.children[3];
+        if (bodyEl) bodyEl.style.maxHeight = 'calc(100vh - 175px)';
+        pipWin.document.body.appendChild(ui);
+
+        pipWin.addEventListener('pagehide', () => {
+          ui._inPip = false;
+          ui.style.cssText = 'position:fixed;top:52px;right:18px;z-index:999999;background:#141414;color:#eee;padding:13px;border-radius:11px;border:1px solid #f50;font:12.5px/1.45 sans-serif;box-shadow:0 10px 34px #000e;width:400px;max-height:85vh;display:flex;flex-direction:column;gap:9px';
+          document.body.appendChild(ui);
+          window.__SC_APPLY_LAYOUT__(ui);
+          pipWin = null;
+        });
+        return;
+      } catch (err) { console.warn('PiP error:', err); }
+    }
+    alert('Trình duyệt không mở được cửa sổ PiP; hãy dùng chế độ ◫ Thanh bên nhé!');
+  };
+
+  const enhanceHeader = () => {
+    let ui = document.getElementById('sc-tk');
+    if (!ui && pipWin && !pipWin.closed) ui = pipWin.document.getElementById('sc-tk');
+    if (!ui || ui.dataset.winControlsReady) return;
+    const hdr = ui.firstElementChild;
+    const langBtn = ui.querySelector('#sc-lang-btn');
+    if (!hdr || !langBtn) return;
+
+    ui.dataset.winControlsReady = '1';
+    const rightWrap = langBtn.parentElement;
+
+    const minBtn = mkIconBtn('–', 'Minimize / Expand panel', () => {
+      if (ui._inPip) return; // Trong cửa sổ Pop-up riêng thì dùng nút thu nhỏ của Windows
+      setMinimized(ui, ui.dataset.minimized !== '1', minBtn);
+    });
+
+    const pinBtn = mkIconBtn('📌', 'Pin window (Keep open across reloads & navigation)', () => {
+      const nxt = localStorage.getItem(PIN_KEY) === '1' ? '0' : '1';
+      localStorage.setItem(PIN_KEY, nxt);
+      paintStates();
+    });
+
+    const dockBtn = mkIconBtn('◫', 'Dock as Right Sidebar (Auto-resizes SoundCloud page + Drag left edge to resize!)', () => {
+      if (ui._inPip && pipWin) pipWin.close();
+      // Nếu đang thu gọn thì tự bung ra khi bật Thanh bên để không bị mảng đen trống!
+      if (ui.dataset.minimized === '1') setMinimized(ui, false, minBtn);
+      const nxt = localStorage.getItem(DOCK_KEY) === '1' ? '0' : '1';
+      localStorage.setItem(DOCK_KEY, nxt);
+      if (nxt === '1') localStorage.setItem(PIN_KEY, '1');
+      window.__SC_APPLY_LAYOUT__(ui);
+      paintStates();
+    });
+
+    const popBtn = mkIconBtn('❐', 'Pop-out Always-on-Top Window', () => openPopout(ui, minBtn));
+
+    const paintStates = () => {
+      const pinned = localStorage.getItem(PIN_KEY) === '1';
+      const docked = localStorage.getItem(DOCK_KEY) === '1';
+      pinBtn.style.background = pinned ? '#ff5500' : '#262626';
+      pinBtn.style.borderColor = pinned ? '#ff5500' : '#3a3a3a';
+      dockBtn.style.background = docked ? '#0284c7' : '#262626';
+      dockBtn.style.borderColor = docked ? '#38bdf8' : '#3a3a3a';
+    };
+
+    const origToggle = window.__SC_TOGGLE__;
+    if (origToggle && !origToggle._pinProtected) {
+      const safeToggle = async () => {
+        const curUi = document.getElementById('sc-tk');
+        if (curUi && localStorage.getItem(PIN_KEY) === '1') {
+          if (curUi.dataset.minimized === '1') setMinimized(curUi, false, minBtn);
+          curUi.style.boxShadow = '0 0 0 2px #fff, 0 10px 34px #000e';
+          setTimeout(() => { if (curUi) curUi.style.boxShadow = '0 10px 34px #000e'; }, 250);
+          return;
+        }
+        return origToggle();
+      };
+      safeToggle._pinProtected = true;
+      window.__SC_TOGGLE__ = safeToggle;
+    }
+
+    const clsBtn = rightWrap.lastElementChild;
+    if (clsBtn && clsBtn !== langBtn) {
+      const oldClose = clsBtn.onclick;
+      clsBtn.onclick = (e) => {
+        localStorage.setItem(PIN_KEY, '0');
+        localStorage.setItem(DOCK_KEY, '0');
+        const stEl = document.getElementById('sc-tk-dock-css');
+        if (stEl) stEl.remove();
+        if (pipWin && !pipWin.closed) pipWin.close();
+        if (oldClose) oldClose(e);
+      };
+    }
+
+    rightWrap.insertBefore(minBtn, langBtn);
+    rightWrap.insertBefore(pinBtn, langBtn);
+    rightWrap.insertBefore(dockBtn, langBtn);
+    rightWrap.insertBefore(popBtn, langBtn);
+
+    window.__SC_ENABLE_DRAG__(ui, hdr);
+    window.__SC_ENABLE_RESIZE__(ui);
+    window.__SC_APPLY_LAYOUT__(ui);
+    paintStates();
+  };
+
+  setInterval(enhanceHeader, 150);
+})();
+
+// === POPUP FONT SIZE BOOST ===
+(() => {
+  const ZOOM_KEY = 'sc_tk_pip_zoom_v1';
+  const getZoom = () => Math.max(1.0, Math.min(1.5, parseFloat(localStorage.getItem(ZOOM_KEY) || '1.18')));
+
+  if (!window.documentPictureInPicture || window.documentPictureInPicture._fontBoosted) return;
+  const origReq = window.documentPictureInPicture.requestWindow.bind(window.documentPictureInPicture);
+
+  window.documentPictureInPicture.requestWindow = async (opts) => {
+    const pWin = await origReq(Object.assign({}, opts, { width: 485, height: 700 }));
+
+    const injectPipStyle = () => {
+      const z = getZoom();
+      let st = pWin.document.getElementById('sc-pip-font-css');
+      if (!st) {
+        st = pWin.document.createElement('style');
+        st.id = 'sc-pip-font-css';
+        pWin.document.head.appendChild(st);
+      }
+      st.textContent = [
+        'html, body { background:#141414 !important; margin:0 !important; overflow:hidden !important; }',
+        '#sc-tk { zoom: ' + z + '; font-size: 14px !important; line-height: 1.5 !important; padding: 12px !important; height: calc(100vh / ' + z + ') !important; max-height: calc(100vh / ' + z + ') !important; }',
+        '#sc-tk > div:first-child { font-size: 15.5px !important; }',
+        '#sc-tk button { font-size: 13px !important; padding-top: 7px !important; padding-bottom: 7px !important; }',
+        '#sc-tk > div:first-child button { font-size: 12px !important; padding: 2px 7px !important; }',
+        '#sc-tk input, #sc-tk select { font-size: 13.5px !important; padding: 7px 10px !important; }',
+        '#sc-tk label, #sc-tk span, #sc-tk div { font-size: 13.5px; }',
+        '#sc-tk > div:last-child { max-height: calc((100vh / ' + z + ') - 175px) !important; }'
+      ].join('\n');
+    };
+
+    injectPipStyle();
+
+    // Gắn thêm 2 nút A- / A+ chỉ hiện riêng khi đang ở trong cửa sổ Pop-up để chỉnh cỡ chữ tức thì
+    setTimeout(() => {
+      const ui = pWin.document.getElementById('sc-tk');
+      const langBtn = ui ? ui.querySelector('#sc-lang-btn') : null;
+      if (ui && langBtn && !pWin.document.getElementById('sc-pip-zwrap')) {
+        const wrap = langBtn.parentElement;
+        const zBox = pWin.document.createElement('span');
+        zBox.id = 'sc-pip-zwrap';
+        zBox.style.cssText = 'display:inline-flex;gap:3px;margin-right:2px';
+        const mkZ = (lbl, delta) => {
+          const b = pWin.document.createElement('button');
+          b.textContent = lbl;
+          b.title = 'Adjust Pop-up text size';
+          b.style.cssText = 'background:#2b2b2b;color:#ffb380;border:1px solid #444;border-radius:4px;padding:1px 5px !important;cursor:pointer;font:700 11px/1.3 sans-serif !important';
+          b.onclick = (e) => {
+            e.stopPropagation();
+            const nxt = Math.max(1.0, Math.min(1.5, +(getZoom() + delta).toFixed(2)));
+            localStorage.setItem(ZOOM_KEY, String(nxt));
+            injectPipStyle();
+          };
+          return b;
+        };
+        zBox.append(mkZ('A-', -0.06), mkZ('A+', 0.06));
+        wrap.insertBefore(zBox, wrap.firstChild);
+
+        pWin.addEventListener('pagehide', () => { zBox.remove(); });
+      }
+    }, 60);
+
+    return pWin;
+  };
+  window.documentPictureInPicture._fontBoosted = true;
+})();
+
+// === INLINE MULTI-PLAYLIST EXPAND ===
+(() => {
+  const { API_BASE, sl, mk } = window.__SC_ENV__;
+
+  // Đảm bảo bảng Toolkit luôn nổi trên thanh Header đen của SoundCloud khi bật Sidebar (◫)
+  let zSt = document.getElementById('sc-tk-zfix');
+  if (!zSt) {
+    zSt = document.createElement('style');
+    zSt.id = 'sc-tk-zfix';
+    zSt.textContent = '#sc-tk { z-index: 2147483646 !important; }';
+    document.head.appendChild(zSt);
+  }
+
+  // Bộ tải danh sách bài hát có lưu cache nhẹ để bấm đóng/mở ▾ tức thì không phải đợi tải lại
+  const trackCache = new Map();
+  window.__SC_CLEAR_TR_CACHE__ = (key) => { if (key) trackCache.delete(String(key)); else trackCache.clear(); };
+
+  window.__SC_FETCH_SOURCE_TRACKS__ = async (srcKey, plObj, me, q, H, st) => {
+    const k = String(srcKey);
+    if (trackCache.has(k)) return trackCache.get(k);
+    let out = Array();
+    if (k === '__LIKES__') {
+      let u = API_BASE + '/users/' + me.id + '/track_likes?limit=200&linked_partitioning=1&' + q;
+      while (u) {
+        const r = await fetch(u.indexOf('client_id=') !== -1 ? u : u + '&' + q, { headers: H });
+        if (!r.ok) break;
+        const d = await r.json();
+        (d.collection || Array()).forEach((x) => {
+          const t = x.track || x;
+          if (t && t.id) out.push({ id: t.id, title: t.title || ('Track #' + t.id), artist: (t.user && t.user.username) || '' });
+        });
+        st.textContent = 'Scanning Liked Songs... (' + out.length + ' tracks)';
+        u = d.next_href || null;
+        await sl(90);
+      }
+    } else {
+      const r = await fetch(API_BASE + '/playlists/' + k + '?' + q, { headers: H });
+      if (r.ok) {
+        const fp = await r.json(), raw = fp.tracks || Array();
+        const ms = raw.filter((t) => t && t.id && !t.title).map((t) => t.id), mp = new Map();
+        raw.forEach((t) => { if (t && t.id && t.title) mp.set(t.id, t); });
+        for (let i = 0; i < ms.length; i += 50) {
+          const z = await fetch(API_BASE + '/tracks?ids=' + ms.slice(i, i + 50).join(',') + '&' + q, { headers: H });
+          if (z.ok) ((await z.json()) || Array()).forEach((t) => { if (t && t.id) mp.set(t.id, t); });
+          await sl(80);
+        }
+        out = raw.filter((t) => t && t.id).map((t) => {
+          const f = mp.get(t.id) || t;
+          return { id: t.id, title: f.title || ('Track #' + t.id), artist: (f.user && f.user.username) || '' };
+        });
+      }
+    }
+    trackCache.set(k, out);
+    return out;
+  };
+
+  window.__SC_BUILD_DRAWER__ = (srcKey, srcTitle, isReadOnly, multiMap, onSelChange, me, q, H, st) => {
+    const wrap = mk('div', 'display:none;flex-direction:column;gap:4px;margin:0 0 5px 14px;padding:6px;background:#151515;border-left:2px solid #f50;border-radius:0 0 6px 6px');
+    let loaded = false, tracks = Array(), kw = '';
+
+    const getBucket = () => {
+      if (!multiMap.has(srcKey)) multiMap.set(srcKey, { title: srcTitle, readOnly: isReadOnly, map: new Map() });
+      return multiMap.get(srcKey).map;
+    };
+
+    const topRow = mk('div', 'display:flex;gap:4px;align-items:center');
+    const allB = mk('button', 'background:#333;color:#fff;border:none;border-radius:4px;padding:3px 7px;cursor:pointer;font:600 10.5px sans-serif', 'All');
+    const fInp = mk('input', 'flex:1;background:#0d0d0d;border:1px solid #2e2e2e;color:#eee;padding:3px 7px;border-radius:4px;font-size:11px');
+    const isEn = () => (localStorage.getItem('sc_tk_lang_v1') || 'en') === 'en';
+    fInp.placeholder = isEn() ? 'Filter tracks...' : 'Lọc tên bài...';
+    topRow.append(allB, fInp);
+
+    const listBox = mk('div', 'max-height:155px;overflow-y:auto;display:flex;flex-direction:column;gap:3px;padding-right:2px');
+    wrap.append(topRow, listBox);
+
+    const renderRows = () => {
+      listBox.innerHTML = '';
+      if (!tracks.length) {
+        listBox.appendChild(mk('div', 'color:#777;font-size:11px;padding:4px', isEn() ? 'Playlist is empty.' : 'Playlist trống.'));
+        return;
+      }
+      const bkt = getBucket(), qStr = kw.trim().toLowerCase();
+      tracks.forEach((t, idx) => {
+        const lbl = (t.artist ? t.artist + ' - ' : '') + t.title;
+        if (qStr && lbl.toLowerCase().indexOf(qStr) === -1) return;
+        const checked = bkt.has(t.id);
+        const r = mk('label', 'display:flex;align-items:center;gap:5px;padding:3px 5px;border-radius:3px;cursor:pointer;font-size:11px;background:' + (checked ? '#2e2216' : '#1e1e1e'));
+        const cb = mk('input'); cb.type = 'checkbox'; cb.checked = checked;
+        cb.className = 'sc-inline-tr-cb';
+        cb.onchange = () => {
+          if (cb.checked) bkt.set(t.id, t); else bkt.delete(t.id);
+          r.style.background = cb.checked ? '#2e2216' : '#1e1e1e';
+          onSelChange();
+        };
+        const num = mk('span', 'color:#fb923c;font-weight:700;min-width:20px', (idx + 1) + '.');
+        const sp = mk('span', 'flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#ddd', lbl);
+        sp.title = lbl;
+        r.append(cb, num, sp);
+        listBox.appendChild(r);
+      });
+    };
+
+    allB.onclick = (e) => {
+      e.stopPropagation();
+      const bkt = getBucket(), qStr = kw.trim().toLowerCase();
+      const vis = tracks.filter((t) => !qStr || ((t.artist ? t.artist + ' - ' : '') + t.title).toLowerCase().indexOf(qStr) !== -1);
+      const allOn = vis.length > 0 && vis.every((t) => bkt.has(t.id));
+      vis.forEach((t) => { if (allOn) bkt.delete(t.id); else bkt.set(t.id, t); });
+      renderRows();
+      onSelChange();
+    };
+    fInp.oninput = () => { kw = fInp.value; renderRows(); };
+
+    const toggleDrawer = async (arrowBtn, plObj) => {
+      const opening = wrap.style.display === 'none';
+      wrap.style.display = opening ? 'flex' : 'none';
+      arrowBtn.textContent = opening ? '▴' : '▾';
+      arrowBtn.style.background = opening ? '#f50' : '#333';
+      if (opening && !loaded) {
+        listBox.innerHTML = '';
+        listBox.appendChild(mk('div', 'color:#ffb380;font-size:11px;padding:5px', isEn() ? '⏳ Loading tracks...' : '⏳ Đang tải bài hát...'));
+        tracks = await window.__SC_FETCH_SOURCE_TRACKS__(srcKey, plObj, me, q, H, st);
+        loaded = true;
+        st.textContent = isEn() ? ('Expanded "' + srcTitle + '" (' + tracks.length + ' tracks)') : ('Đã xổ "' + srcTitle + '" (' + tracks.length + ' bài)');
+        renderRows();
+      } else if (opening) renderRows();
+    };
+
+    wrap._refresh = async (plObj) => {
+      loaded = false;
+      tracks = await window.__SC_FETCH_SOURCE_TRACKS__(srcKey, plObj, me, q, H, st);
+      loaded = true;
+      renderRows();
+    };
+
+    return { wrap, toggleDrawer };
+  };
+})();
+(() => {
+  const { API_BASE, sl, mk, getQ, setQ } = window.__SC_ENV__;
+
+  window.__SC_BUILD_MULTI_BAR__ = (multiMap, pls, drawerRefs, ctx) => {
+    const { me, q, H, st, btn, reqPl, invCache } = ctx;
+    const box = mk('div', 'display:none;flex-direction:column;gap:6px;background:#211912;border:1px solid #f50;padding:8px;border-radius:7px');
+    const infoRow = mk('div', 'display:flex;justify-content:space-between;align-items:center');
+    const infoTxt = mk('b', 'color:#ffb380;font-size:11.5px', '');
+    const clrBtn = mk('button', 'background:#3a3a3a;color:#ddd;border:none;border-radius:4px;padding:2px 7px;cursor:pointer;font-size:10.5px;font-weight:600', 'Clear');
+    infoRow.append(infoTxt, clrBtn);
+
+    const destBox = mk('div', 'display:none;flex-direction:column;gap:5px;background:#161616;padding:7px;border-radius:6px;border:1px solid #0a84ff');
+    const btnsRow = mk('div', 'display:flex;flex-wrap:wrap;gap:5px');
+    box.append(infoRow, destBox, btnsRow);
+
+    let curMode = '';
+    const isEn = () => (localStorage.getItem('sc_tk_lang_v1') || 'en') === 'en';
+
+    const countStats = () => {
+      let total = 0, srcs = 0;
+      const uniqueIds = new Array(), seen = new Set();
+      multiMap.forEach((v) => {
+        if (v.map.size > 0) {
+          srcs++;
+          v.map.forEach((tr, id) => {
+            total++;
+            if (!seen.has(id)) { seen.add(id); uniqueIds.push(tr); }
+          });
+        }
+      });
+      return { total, srcs, uniqueTracks: uniqueIds };
+    };
+
+    const updateBar = () => {
+      const s = countStats();
+      if (s.total === 0) {
+        box.style.display = 'none';
+        destBox.style.display = 'none';
+        return;
+      }
+      box.style.display = 'flex';
+      infoTxt.textContent = isEn()
+        ? ('🎯 Selected: ' + s.uniqueTracks.length + ' tracks (from ' + s.srcs + ' lists)')
+        : ('🎯 Đã chọn: ' + s.uniqueTracks.length + ' bài (từ ' + s.srcs + ' danh sách)');
+      clrBtn.textContent = isEn() ? 'Unselect All' : 'Bỏ chọn hết';
+    };
+
+    clrBtn.onclick = () => {
+      multiMap.forEach((v) => v.map.clear());
+      document.querySelectorAll('.sc-inline-tr-cb').forEach((c) => {
+        c.checked = false;
+        if (c.parentElement) c.parentElement.style.background = '#1e1e1e';
+      });
+      updateBar();
+    };
+
+    // Hàm xóa các bài đã nhặt khỏi từng nguồn tương ứng (dùng cho cả nút Cut và nút Delete)
+    const removePickedFromSources = async () => {
+      for (const entry of Array.from(multiMap.entries())) {
+        const srcKey = entry.at(0), meta = entry.at(1);
+        if (!meta.map.size || meta.readOnly) continue;
+        const pickedSet = new Set(meta.map.keys());
+        if (srcKey === '__LIKES__') {
+          const ids = Array.from(pickedSet);
+          for (let i = 0; i < ids.length; i++) {
+            st.textContent = (isEn() ? '💔 Unliking (' : '💔 Đang bỏ Like (') + (i + 1) + '/' + ids.length + ')...';
+            const r = await fetch(API_BASE + '/users/' + me.id + '/track_likes/' + ids.at(i) + '?' + q, { method: 'DELETE', headers: H, credentials: 'include' });
+            if (r.status === 429) break;
+            await sl(320);
+          }
+        } else {
+          st.textContent = (isEn() ? '✂️ Updating "' : '✂️ Đang cập nhật "') + meta.title + '"...';
+          const dr = await fetch(API_BASE + '/playlists/' + srcKey + '?' + q, { headers: H });
+          if (dr.ok) {
+            const fp = await dr.json();
+            const remainIds = (fp.tracks || Array()).map((t) => t && t.id).filter((id) => id && !pickedSet.has(id));
+            await reqPl(API_BASE + '/playlists/' + srcKey + '?' + q, 'PUT', { tracks: remainIds });
+            const plMeta = pls.find((p) => String(p.id) === String(srcKey));
+            if (plMeta) {
+              plMeta.track_count = remainIds.length;
+              if (plMeta._titleSpan) plMeta._titleSpan.textContent = plMeta.title + ' (' + remainIds.length + ')';
+            }
+          }
+          await sl(450);
+        }
+        meta.map.clear();
+        window.__SC_CLEAR_TR_CACHE__(srcKey);
+        const dRef = drawerRefs.get(String(srcKey));
+        if (dRef) await dRef._refresh();
+      }
+      invCache();
+      updateBar();
+    };
+
+    const openTransfer = (isCut) => {
+      const s = countStats();
+      if (!s.uniqueTracks.length) return;
+      const modeKey = isCut ? 'cut' : 'copy';
+      if (destBox.style.display === 'flex' && curMode === modeKey) { destBox.style.display = 'none'; return; }
+      curMode = modeKey;
+      destBox.style.display = 'flex';
+      destBox.style.borderColor = isCut ? '#eab308' : '#0a84ff';
+      destBox.innerHTML = '';
+
+      const ownPls = pls.filter((p) => !p._isLikedPl);
+      const selEl = mk('select', 'background:#111;color:#fff;border:1px solid #444;padding:5px;border-radius:5px;font-size:11.5px');
+      const optNew = mk('option', '', isEn() ? '✨ + Create New Private Playlist...' : '✨ + Tạo Playlist Riêng tư mới...');
+      optNew.value = '__NEW__'; selEl.appendChild(optNew);
+      ownPls.forEach((p) => {
+        const o = mk('option', '', '🎵 ' + p.title + ' (' + (p.track_count || 0) + '/500)');
+        o.value = String(p.id); selEl.appendChild(o);
+      });
+
+      const newInp = mk('input', 'background:#111;color:#fff;border:1px solid #444;padding:5px 7px;border-radius:5px;font-size:11.5px');
+      newInp.placeholder = isEn() ? 'Enter custom playlist name...' : 'Nhập tên Playlist mới tùy chỉnh...';
+      selEl.onchange = () => { newInp.style.display = selEl.value === '__NEW__' ? 'block' : 'none'; };
+      if (ownPls.length > 0) { selEl.selectedIndex = 1; newInp.style.display = 'none'; }
+
+      const goBtn = btn(isCut ? (isEn() ? '✂️ Confirm Move (Cut)' : '✂️ Xác nhận Di chuyển') : (isEn() ? '📋 Confirm Copy' : '📋 Xác nhận Sao chép'), isCut ? '#ca8a04' : '#16a34a', async () => {
+        const pickedIds = countStats().uniqueTracks.map((t) => t.id);
+        let destOk = false, destName = '', targetId = selEl.value;
+
+        if (targetId === '__NEW__') {
+          destName = (newInp.value || '').trim();
+          if (!destName) return alert(isEn() ? 'Enter a playlist name!' : 'Hãy nhập tên Playlist mới!');
+          const tot = Math.ceil(pickedIds.length / 450);
+          for (let i = 0; i < tot; i++) {
+            const ti = tot > 1 ? destName + ' ' + (i + 1) : destName;
+            st.textContent = (isEn() ? '✨ Creating "' : '✨ Đang tạo "') + ti + '"...';
+            const r = await reqPl(API_BASE + '/playlists?' + q, 'POST', { title: ti, sharing: 'private', tracks: pickedIds.slice(i * 450, (i + 1) * 450) });
+            destOk = r.ok;
+            await sl(700);
+          }
+        } else {
+          const dr = await fetch(API_BASE + '/playlists/' + targetId + '?' + q, { headers: H });
+          if (!dr.ok) return;
+          const dest = await dr.json(); destName = dest.title;
+          const oldIds = (dest.tracks || Array()).map((t) => t && t.id).filter(Boolean), ex = new Set(oldIds);
+          const toAdd = pickedIds.filter((x) => !ex.has(x));
+          if (oldIds.length + toAdd.length > 500) return alert(isEn() ? 'Exceeds 500-track limit! Choose Create New Playlist.' : 'Vượt quá 500 bài! Hãy chọn Tạo Playlist mới.');
+          if (toAdd.length) {
+            const merged = oldIds.concat(toAdd);
+            const ur = await reqPl(API_BASE + '/playlists/' + targetId + '?' + q, 'PUT', { tracks: merged });
+            destOk = ur.ok;
+            const dMeta = pls.find((p) => String(p.id) === String(targetId));
+            if (dMeta && ur.ok) {
+              dMeta.track_count = merged.length;
+              if (dMeta._titleSpan) dMeta._titleSpan.textContent = dMeta.title + ' (' + merged.length + ')';
+            }
+          } else destOk = true;
+          window.__SC_CLEAR_TR_CACHE__(targetId);
+          const dRef = drawerRefs.get(String(targetId));
+          if (dRef) await dRef._refresh();
+        }
+
+        if (!destOk) return;
+        if (isCut) {
+          // Không tự xóa bài trong chính playlist đích nếu người dùng vừa chọn nguồn trùng đích
+          if (targetId !== '__NEW__' && multiMap.has(String(targetId))) multiMap.get(String(targetId)).map.clear();
+          await removePickedFromSources();
+          st.textContent = isEn() ? ('✅ Moved ' + pickedIds.length + ' tracks to "' + destName + '"!') : ('✅ Đã Di chuyển ' + pickedIds.length + ' bài sang "' + destName + '"!');
+        } else {
+          invCache();
+          st.textContent = isEn() ? ('✅ Copied ' + pickedIds.length + ' tracks to "' + destName + '"!') : ('✅ Đã Sao chép ' + pickedIds.length + ' bài sang "' + destName + '"!');
+        }
+        destBox.style.display = 'none';
+      }, 1);
+
+      destBox.append(selEl, newInp, goBtn);
+    };
+
+    btnsRow.append(
+      btn('📋 Copy to...', '#0a84ff', () => openTransfer(false)),
+      btn('✂️ Cut / Move...', '#ca8a04', () => openTransfer(true)),
+      btn('❤️ Queue Like', '#f50', async () => {
+        const trs = countStats().uniqueTracks;
+        if (!trs.length) return;
+        await setQ((await getQ()).concat(trs.slice().reverse()));
+        st.textContent = isEn() ? ('❤️ Added ' + trs.length + ' tracks to Safe Like Queue!') : ('❤️ Đã đưa ' + trs.length + ' bài vào Hàng đợi Like!');
+      }),
+      btn('🗑️ Delete Tracks', '#c22', async () => {
+        const s = countStats();
+        if (!s.uniqueTracks.length) return;
+        const msg = isEn() ? ('Remove ' + s.uniqueTracks.length + ' selected tracks from their playlists (and Unlike if from Liked Songs)?') : ('Xóa ' + s.uniqueTracks.length + ' bài đã chọn khỏi các playlist tương ứng?');
+        if (!confirm(msg)) return;
+        await removePickedFromSources();
+        st.textContent = isEn() ? '✅ Removed selected tracks!' : '✅ Đã xóa các bài đã chọn!';
+      })
+    );
+
+    return { box, updateBar };
+  };
+})();
+(() => {
+  const { mk } = window.__SC_ENV__;
+  const prevTabB = window.__SC_TAB_B__;
+
+  window.__SC_TAB_B__ = async (id, ctx) => {
+    if (id !== 'mgr') return prevTabB(id, ctx);
+
+    const uiBox = document.getElementById('sc-tk');
+    if (uiBox && !uiBox._inPip && localStorage.getItem('sc_tk_docked_v1') !== '1') uiBox.style.width = '425px';
+
+    const { me, q, H, st, body, getCachedPls } = ctx;
+    st.textContent = 'Đang tải danh sách playlist...';
+    const pls = await getCachedPls();
+
+    const sInp = mk('input', 'background:#111;border:1px solid #383838;color:#fff;padding:6px 9px;border-radius:6px;font-size:12px;width:100%;box-sizing:border-box');
+    const isEnNow = (localStorage.getItem('sc_tk_lang_v1') || 'en') === 'en';
+    sInp.placeholder = isEnNow ? ('🔍 Filter across ' + pls.length + ' playlists...') : ('🔍 Tìm nhanh trong ' + pls.length + ' playlist...');
+
+    let cntPriv = 0, cntPub = 0, cntLiked = 0;
+    pls.forEach((p) => { if (p._isLikedPl) cntLiked++; else if (p.sharing === 'private') cntPriv++; else cntPub++; });
+
+    const activeTypes = new Set();
+    const chipBar = mk('div', 'display:flex;gap:5px;align-items:center');
+    const lst = mk('div', 'overflow-y:auto;max-height:225px;display:flex;flex-direction:column;gap:4px;background:#1b1b1b;padding:6px;border-radius:6px');
+    const rowItems = Array();
+    const multiMap = new Map();
+    const drawerRefs = new Map();
+
+    const multiCtrl = window.__SC_BUILD_MULTI_BAR__(multiMap, pls, drawerRefs, ctx);
+
+    const applyFilter = () => {
+      const kw = sInp.value.trim().toLowerCase();
+      rowItems.forEach((it) => {
+        const matchKw = !kw || it.name.indexOf(kw) !== -1;
+        const matchType = it.kind === 'native_likes' ? (!activeTypes.size || activeTypes.has('liked')) : (!activeTypes.size || activeTypes.has(it.kind));
+        const vis = matchKw && matchType;
+        it.grp.style.display = vis ? 'flex' : 'none';
+      });
+    };
+
+    const mkChip = (key, labelVi, labelEn, activeBg, idleBg) => {
+      const c = mk('button', '', isEnNow ? labelEn : labelVi);
+      const paint = () => {
+        const on = activeTypes.has(key);
+        c.style.cssText = 'flex:1;padding:4px 6px;border-radius:5px;cursor:pointer;font:700 11px/1.3 sans-serif;color:#fff;background:' + (on ? activeBg : idleBg) + ';border:1px solid ' + (on ? '#fff' : '#3a3a3a') + ';opacity:' + (activeTypes.size && !on ? '0.5' : '1');
+      };
+      paint();
+      c.onclick = () => {
+        if (activeTypes.has(key)) activeTypes.delete(key); else activeTypes.add(key);
+        Array.from(chipBar.children).forEach((ch) => ch._repaint && ch._repaint());
+        applyFilter();
+      };
+      c._repaint = paint;
+      return c;
+    };
+
+    chipBar.append(
+      mkChip('priv', '🔒 Riêng (' + cntPriv + ')', '🔒 Priv (' + cntPriv + ')', '#7f1d1d', '#2b1919'),
+      mkChip('pub', '🌐 Công (' + cntPub + ')', '🌐 Pub (' + cntPub + ')', '#15803d', '#182b1c'),
+      mkChip('liked', '❤️ Đã Like (' + cntLiked + ')', '❤️ Liked (' + cntLiked + ')', '#c2410c', '#2e1c10')
+    );
+
+    // 1. Dòng ❤️ All My Native Liked Songs (Tách riêng nút [▾] xổ ngoài & nút [Open] vào trong)
+    const lkGrp = mk('div', 'display:flex;flex-direction:column');
+    const lkRow = mk('div', 'display:flex;align-items:center;gap:5px;padding:5px 6px;background:#2d2018;border:1px solid #f50;border-radius:4px;font-weight:700');
+    const lkCb = mk('input'); lkCb.type = 'checkbox'; lkCb.value = '__LIKES__'; lkCb.className = 'sc-pl-row-cb';
+    const lkSp = mk('span', 'flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#ffb380;cursor:pointer', '❤️ Toàn bộ Liked Songs gốc của tôi');
+    const ownOnly = pls.filter((p) => !p._isLikedPl);
+    lkSp.onclick = () => window.__SC_OPEN_LIKES_EDITOR__(ownOnly, ctx);
+
+    const lkDrw = window.__SC_BUILD_DRAWER__('__LIKES__', 'Liked Songs', false, multiMap, multiCtrl.updateBar, me, q, H, st);
+    drawerRefs.set('__LIKES__', lkDrw.wrap);
+    const lkExpB = mk('button', 'background:#333;color:#fff;border:1px solid #666;border-radius:4px;padding:2px 7px;cursor:pointer;font:700 11px sans-serif', '▾');
+    lkExpB.title = 'Expand tracks inline (Multi-playlist select)';
+    lkExpB.onclick = (e) => { e.stopPropagation(); lkDrw.toggleDrawer(lkExpB, null); };
+
+    const lkOpenB = mk('button', 'background:#f50;color:#fff;border:none;border-radius:4px;padding:2px 8px;cursor:pointer;font:700 10.5px sans-serif', 'Open');
+    lkOpenB.title = 'Open full inner editor';
+    lkOpenB.onclick = (e) => { e.stopPropagation(); window.__SC_OPEN_LIKES_EDITOR__(ownOnly, ctx); };
+
+    lkRow.append(lkCb, lkSp, lkExpB, lkOpenB);
+    lkGrp.append(lkRow, lkDrw.wrap);
+    lst.appendChild(lkGrp);
+    rowItems.push({ grp: lkGrp, cb: lkCb, name: 'liked songs yêu thích gốc', kind: 'native_likes' });
+
+    // 2. Toàn bộ các dòng Playlist (Tách riêng nút [▾] và nút [Open])
+    pls.forEach((p) => {
+      const kind = p._isLikedPl ? 'liked' : (p.sharing === 'private' ? 'priv' : 'pub');
+      const grp = mk('div', 'display:flex;flex-direction:column');
+      const r = mk('div', 'display:flex;align-items:center;gap:5px;padding:5px 6px;background:#242424;border-radius:4px');
+      const cb = mk('input'); cb.type = 'checkbox'; cb.value = String(p.id); cb.className = 'sc-pl-row-cb';
+      const author = p._isLikedPl && p.user && p.user.username ? ' • ' + p.user.username : '';
+      const sp = mk('span', 'flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;cursor:pointer;color:#e2e8f0', p.title + author + ' (' + (p.track_count || 0) + ')');
+      p._titleSpan = sp;
+      sp.onmouseenter = () => { sp.style.color = '#ff7733'; };
+      sp.onmouseleave = () => { sp.style.color = '#e2e8f0'; };
+      sp.onclick = () => window.__SC_OPEN_EDITOR__(p, pls, ctx);
+
+      const drw = window.__SC_BUILD_DRAWER__(String(p.id), p.title, Boolean(p._isLikedPl), multiMap, multiCtrl.updateBar, me, q, H, st);
+      drawerRefs.set(String(p.id), drw.wrap);
+
+      const expB = mk('button', 'background:#333;color:#fff;border:1px solid #555;border-radius:4px;padding:2px 7px;cursor:pointer;font:700 11px sans-serif', '▾');
+      expB.title = 'Expand tracks inline (Select across multiple playlists)';
+      expB.onclick = (e) => { e.stopPropagation(); drw.toggleDrawer(expB, p); };
+
+      const openB = mk('button', 'background:#0284c7;color:#fff;border:none;border-radius:4px;padding:2px 8px;cursor:pointer;font:700 10.5px sans-serif', 'Open');
+      openB.title = 'Open full track editor';
+      openB.onclick = (e) => { e.stopPropagation(); window.__SC_OPEN_EDITOR__(p, pls, ctx); };
+
+      const bg = p._isLikedPl ? '#5a2d0c' : (p.sharing === 'private' ? '#422' : '#242');
+      const txt = p._isLikedPl ? '❤️ Liked' : (p.sharing === 'private' ? 'Riêng' : 'Công');
+      const tg = mk('span', 'font-size:10px;padding:1px 5px;border-radius:3px;background:' + bg, txt);
+
+      r.append(cb, sp, expB, openB, tg);
+      grp.append(r, drw.wrap);
+      lst.appendChild(grp);
+      rowItems.push({ grp, cb, name: ((p.title || '') + author).toLowerCase(), kind });
+    });
+
+    sInp.oninput = applyFilter;
+    const toggleVisibleAll = () => {
+      const vis = rowItems.filter((it) => it.grp.style.display !== 'none' && it.cb.value !== '__LIKES__');
+      const allCk = vis.length > 0 && vis.every((it) => it.cb.checked);
+      vis.forEach((it) => { it.cb.checked = !allCk; });
+    };
+    const getSelPls = () => Array.from(lst.querySelectorAll('input.sc-pl-row-cb:checked')).filter((c) => c.value !== '__LIKES__').map((c) => pls.find((p) => String(p.id) === c.value)).filter(Boolean);
+
+    // Gắn thêm multiCtrl.box ngay trên thanh nút Quản lý Playlist
+    window.__SC_FINISH_V231__('mgr', Object.assign({}, ctx, { pls, sInp, chipBar, lst, lkCb, toggleVisibleAll, getSelPls }));
+    body.insertBefore(multiCtrl.box, lst.nextSibling);
+    st.textContent = isEnNow
+      ? 'Click "▾" to expand multiple playlists inline, or "Open" for full editor:'
+      : 'Bấm "▾" để mở rộng nhiều playlist cùng lúc, hoặc "Open" để vào chi tiết:';
+  };
+})();
+
+// === DOCK WIDTH LOCK FIX ===
+(() => {
+  const DOCK_KEY = 'sc_tk_docked_v1';
+  const WIDTH_KEY = 'sc_tk_dock_w_v1';
+  const getDockW = () => Math.max(330, Math.min(560, parseInt(localStorage.getItem(WIDTH_KEY) || '380', 10)));
+
+  const enforceDockLock = () => {
+    const ui = document.getElementById('sc-tk');
+    const stEl = document.getElementById('sc-tk-dock-css');
+    if (!ui || ui._inPip) return;
+
+    const isDocked = localStorage.getItem(DOCK_KEY) === '1';
+    const isMin = ui.dataset.minimized === '1';
+
+    if (isDocked && !isMin) {
+      const w = getDockW();
+      // Khóa chặt kích thước & vị trí Thanh bên, ngăn các tab Manager/Queue tự ý đổi sang 405px/440px!
+      if (ui.style.width !== w + 'px') ui.style.width = w + 'px';
+      if (ui.style.top !== '0px') ui.style.top = '0px';
+      if (ui.style.right !== '0px') ui.style.right = '0px';
+      if (ui.style.bottom !== '0px') ui.style.bottom = '0px';
+      if (ui.style.height !== '100vh') ui.style.height = '100vh';
+      if (ui.style.borderRadius !== '0px') ui.style.borderRadius = '0px';
+
+      let cssEl = stEl;
+      if (!cssEl) {
+        cssEl = document.createElement('style');
+        cssEl.id = 'sc-tk-dock-css';
+        document.head.appendChild(cssEl);
+      }
+      const wantedCss = [
+        'html { margin-right: ' + w + 'px !important; overflow-x: hidden !important; }',
+        'body, #app { max-width: 100% !important; overflow-x: hidden !important; }',
+        'header.header, .playControls, .playControls__inner, .announcements, [class*="announcement"] { right: ' + w + 'px !important; left: 0 !important; width: auto !important; max-width: calc(100vw - ' + w + 'px) !important; }',
+        '.l-container, .l-fluid-fixed, .sc-ClassicLayout, .search, .collection, .stream, .listenDetails { width: 100% !important; max-width: calc(100vw - ' + (w + 32) + 'px) !important; box-sizing: border-box !important; }',
+        '#sc-tk { top: 0px !important; right: 0px !important; bottom: 0px !important; left: auto !important; height: 100vh !important; max-height: 100vh !important; width: ' + w + 'px !important; border-radius: 0 !important; box-sizing: border-box !important; }'
+      ].join('\n');
+      if (cssEl.textContent !== wantedCss) cssEl.textContent = wantedCss;
+    } else if (stEl) {
+      stEl.remove();
+    }
+  };
+
+  // Theo dõi tức thì mỗi khi bấm chuyển Tab hoặc thay đổi DOM bên trong bảng Toolkit
+  document.addEventListener('click', () => {
+    enforceDockLock();
+    setTimeout(enforceDockLock, 30);
+    setTimeout(enforceDockLock, 120);
+  }, true);
+
+  setInterval(enforceDockLock, 120);
+})();
+
+// === BACKUP EXPAND & SHIFT/CTRL MULTI-SELECT ===
+(() => {
+  // 1. Hỗ trợ Ctrl+Click & Shift+Click chọn dải hàng loạt cho MỌI danh sách checkbox trong Toolkit!
+  let lastCb = null;
+  let lastContainer = null;
+
+  const findListContainer = (cb) => {
+    let cur = cb.parentElement;
+    while (cur && cur.id !== 'sc-tk') {
+      const st = cur.style;
+      if (st && (st.overflowY === 'auto' || cur.dataset.scList === '1')) return cur;
+      cur = cur.parentElement;
+    }
+    return document.getElementById('sc-tk');
+  };
+
+  const triggerCbChange = (cb, val) => {
+    if (cb.checked === val) return;
+    cb.checked = val;
+    if (typeof cb.onchange === 'function') cb.onchange({ target: cb });
+    else cb.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+
+  document.addEventListener('click', (e) => {
+    const ui = document.getElementById('sc-tk');
+    if (!ui || !ui.contains(e.target)) return;
+    if (e.target.tagName === 'BUTTON' || e.target.tagName === 'SELECT' || (e.target.tagName === 'INPUT' && e.target.type !== 'checkbox')) return;
+
+    let cb = e.target.tagName === 'INPUT' && e.target.type === 'checkbox' ? e.target : null;
+
+    // Nếu người dùng giữ Ctrl (hoặc Shift) và bấm vào bất kỳ chỗ nào trên dòng bài hát / playlist -> bắt đúng ô checkbox của dòng đó!
+    if (!cb && (e.ctrlKey || e.metaKey || e.shiftKey)) {
+      const row = e.target.closest('label, div');
+      if (row && ui.contains(row)) {
+        const found = row.querySelector('input[type="checkbox"]');
+        if (found && found.parentElement === row) {
+          cb = found;
+          e.preventDefault();
+          e.stopPropagation();
+          triggerCbChange(cb, !cb.checked);
+        }
+      }
+    }
+
+    if (!cb) return;
+    const box = findListContainer(cb);
+
+    if (e.shiftKey && lastCb && lastCb !== cb && box === lastContainer && document.contains(lastCb)) {
+      const allVis = Array.from(box.querySelectorAll('input[type="checkbox"]')).filter((x) => {
+        if (x.offsetParent === null) return false;
+        if (cb.classList.contains('sc-pl-row-cb') && !x.classList.contains('sc-pl-row-cb')) return false;
+        if (cb.classList.contains('sc-inline-tr-cb') && !x.classList.contains('sc-inline-tr-cb')) return false;
+        return true;
+      });
+      const i1 = allVis.indexOf(lastCb), i2 = allVis.indexOf(cb);
+      if (i1 !== -1 && i2 !== -1) {
+        const targetState = cb.checked;
+        const start = Math.min(i1, i2), end = Math.max(i1, i2);
+        for (let i = start; i <= end; i++) {
+          triggerCbChange(allVis.at(i), targetState);
+        }
+      }
+    }
+
+    lastCb = cb;
+    lastContainer = box;
+  }, true);
+
+  // 2. Màn hình [Open] chi tiết bên trong tab Sao lưu (Backup) để lọc chọn bài & xuất file trực tiếp
+  window.__SC_OPEN_BAK_DETAIL__ = async (srcKey, srcTitle, plObj, ctx, exportHelper) => {
+    const { mk } = window.__SC_ENV__;
+    const { me, q, H, st, body, btn, show } = ctx;
+    const isEn = () => (localStorage.getItem('sc_tk_lang_v1') || 'en') === 'en';
+    body.innerHTML = '';
+    st.textContent = isEn() ? ('⏳ Loading "' + srcTitle + '" for backup...') : ('⏳ Đang tải "' + srcTitle + '" để sao lưu...');
+
+    const tracks = await window.__SC_FETCH_SOURCE_TRACKS__(srcKey, plObj, me, q, H, st);
+    const picked = new Set(tracks.map((t) => t.id)); // Mặc định tích sẵn toàn bộ để tiện bỏ bớt hoặc chọn lại
+    let kw = '';
+
+    const topBar = mk('div', 'display:flex;justify-content:space-between;align-items:center;gap:6px;background:#222;padding:6px 8px;border-radius:6px');
+    const backB = mk('button', 'background:#3a3a3a;color:#fff;border:none;border-radius:5px;padding:5px 9px;cursor:pointer;font-weight:700;font-size:11.5px', isEn() ? '← Back' : '← Quay lại DS');
+    backB.onclick = () => show('bak');
+    const ttl = mk('b', 'flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#ffb380;font-size:12.5px', '');
+    topBar.append(backB, ttl);
+
+    const fBar = mk('div', 'display:flex;gap:5px;align-items:center');
+    const allB = mk('button', 'background:#444;color:#fff;border:none;border-radius:5px;padding:5px 8px;cursor:pointer;font-weight:600;font-size:11.5px', isEn() ? 'Select All' : 'Chọn tất cả');
+    const sInp = mk('input', 'flex:1;background:#111;border:1px solid #333;color:#fff;padding:5px 8px;border-radius:5px;font-size:12px');
+    sInp.placeholder = isEn() ? '🔍 Filter tracks (Ctrl/Shift + Click supported)...' : '🔍 Tìm bài hát (Hỗ trợ Ctrl/Shift + Click)...';
+    fBar.append(allB, sInp);
+
+    const trBox = mk('div', 'overflow-y:auto;max-height:220px;display:flex;flex-direction:column;gap:4px;background:#1a1a1a;padding:6px;border-radius:6px;border:1px solid #2c2c2c');
+    trBox.dataset.scList = '1';
+
+    const draw = () => {
+      ttl.textContent = srcTitle + ' (' + picked.size + '/' + tracks.length + ')';
+      trBox.innerHTML = '';
+      const qStr = kw.trim().toLowerCase();
+      tracks.forEach((t, idx) => {
+        const lbl = (t.artist ? t.artist + ' - ' : '') + t.title;
+        if (qStr && lbl.toLowerCase().indexOf(qStr) === -1) return;
+        const on = picked.has(t.id);
+        const r = mk('div', 'display:flex;align-items:center;gap:6px;padding:4px 6px;border-radius:4px;font-size:11.5px;user-select:none;background:' + (on ? '#2d2318' : '#252525'));
+        const cb = mk('input'); cb.type = 'checkbox'; cb.checked = on;
+        cb.onchange = () => { if (cb.checked) picked.add(t.id); else picked.delete(t.id); r.style.background = cb.checked ? '#2d2318' : '#252525'; ttl.textContent = srcTitle + ' (' + picked.size + '/' + tracks.length + ')'; };
+        const num = mk('span', 'color:#fb923c;font-weight:700;min-width:26px', (idx + 1) + '.');
+        const sp = mk('span', 'flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer', lbl);
+        sp.title = lbl;
+        sp.onclick = (ev) => { if (!ev.ctrlKey && !ev.metaKey && !ev.shiftKey) { cb.checked = !cb.checked; cb.onchange(); } };
+        r.append(cb, num, sp);
+        trBox.appendChild(r);
+      });
+    };
+
+    allB.onclick = () => {
+      const qStr = kw.trim().toLowerCase();
+      const vis = tracks.filter((t) => !qStr || ((t.artist ? t.artist + ' - ' : '') + t.title).toLowerCase().indexOf(qStr) !== -1);
+      const allOn = vis.length > 0 && vis.every((t) => picked.has(t.id));
+      vis.forEach((t) => { if (allOn) picked.delete(t.id); else picked.add(t.id); });
+      draw();
+    };
+    sInp.oninput = () => { kw = sInp.value; draw(); };
+
+    const getChosenObjs = () => {
+      const scHost = Array('https:', '', 'soundcloud' + '.com', 'tracks').join('/');
+      return tracks.filter((t) => picked.has(t.id)).map((t) => ({
+        id: t.id, src: srcTitle, ti: t.title, ar: t.artist || 'Unknown', du: '', gn: '', dt: '', ur: scHost + '/' + t.id
+      }));
+    };
+
+    body.append(
+      topBar, fBar, trBox,
+      btn(isEn() ? '📊 Export Selected .CSV' : '📊 Xuất mục chọn .CSV', '#2b7a3e', () => exportHelper('csv', getChosenObjs()), 1),
+      btn(isEn() ? '📄 Export Selected .TXT' : '📄 Xuất mục chọn .TXT', '#0a84ff', () => exportHelper('txt', getChosenObjs()), 1),
+      btn(isEn() ? '🔗 Export Selected Raw URLs' : '🔗 Xuất Link thuần mục chọn', '#555', () => exportHelper('url', getChosenObjs()), 1)
+    );
+    st.textContent = isEn() ? ('Opened "' + srcTitle + '". Tip: Hold Shift or Ctrl to multi-select tracks!') : ('Đã mở "' + srcTitle + '". Mẹo: Giữ Shift hoặc Ctrl để chọn nhanh nhiều bài!');
+    draw();
+  };
+})();
+(() => {
+  const { mk } = window.__SC_ENV__;
+  const prevTabB = window.__SC_TAB_B__;
+
+  window.__SC_TAB_B__ = async (id, ctx) => {
+    if (id !== 'bak') return prevTabB(id, ctx);
+
+    const { me, q, H, st, body, btn, getCachedPls, getBakCache, setBakCache } = ctx;
+    const isEn = () => (localStorage.getItem('sc_tk_lang_v1') || 'en') === 'en';
+    st.textContent = isEn() ? 'Loading playlists...' : 'Đang tải danh sách playlist...';
+    const pls = await getCachedPls();
+
+    const sInp = mk('input', 'background:#111;border:1px solid #383838;color:#fff;padding:6px 9px;border-radius:6px;font-size:12px;width:100%;box-sizing:border-box');
+    sInp.placeholder = isEn() ? ('🔍 Filter across ' + pls.length + ' playlists...') : ('🔍 Tìm nhanh trong ' + pls.length + ' playlist...');
+
+    let cntPriv = 0, cntPub = 0, cntLiked = 0;
+    pls.forEach((p) => { if (p._isLikedPl) cntLiked++; else if (p.sharing === 'private') cntPriv++; else cntPub++; });
+
+    const activeTypes = new Set();
+    const chipBar = mk('div', 'display:flex;gap:5px;align-items:center');
+    const lst = mk('div', 'overflow-y:auto;max-height:195px;display:flex;flex-direction:column;gap:4px;background:#1b1b1b;padding:6px;border-radius:6px');
+    lst.dataset.scList = '1';
+    const rowItems = Array();
+    const multiMap = new Map();
+
+    const pickBanner = mk('div', 'display:none;justify-content:space-between;align-items:center;background:#211912;border:1px solid #f50;padding:5px 8px;border-radius:6px;font-size:11.5px;color:#ffb380;font-weight:700');
+    const pickTxt = mk('span', '', '');
+    const pickClr = mk('button', 'background:#3a3a3a;color:#fff;border:none;border-radius:4px;padding:2px 7px;cursor:pointer;font-size:10.5px', 'Clear');
+    pickBanner.append(pickTxt, pickClr);
+
+    const updatePickBanner = () => {
+      let cnt = 0, srcs = 0;
+      multiMap.forEach((v) => { if (v.map.size) { srcs++; cnt += v.map.size; } });
+      pickBanner.style.display = cnt > 0 ? 'flex' : 'none';
+      pickTxt.textContent = isEn() ? ('🎯 Picked ' + cnt + ' tracks (from ' + srcs + ' lists)') : ('🎯 Đã nhặt lẻ ' + cnt + ' bài (từ ' + srcs + ' danh sách)');
+      pickClr.textContent = isEn() ? 'Unselect' : 'Bỏ chọn';
+    };
+    pickClr.onclick = () => {
+      multiMap.forEach((v) => v.map.clear());
+      lst.querySelectorAll('.sc-inline-tr-cb').forEach((c) => { c.checked = false; if (c.parentElement) c.parentElement.style.background = '#1e1e1e'; });
+      updatePickBanner();
+    };
+
+    const applyFilter = () => {
+      const kw = sInp.value.trim().toLowerCase();
+      rowItems.forEach((it) => {
+        const mKw = !kw || it.name.indexOf(kw) !== -1;
+        const mTp = it.kind === 'native_likes' ? (!activeTypes.size || activeTypes.has('liked')) : (!activeTypes.size || activeTypes.has(it.kind));
+        it.grp.style.display = mKw && mTp ? 'flex' : 'none';
+      });
+    };
+
+    const mkChip = (key, lVi, lEn, aBg, iBg) => {
+      const c = mk('button', '', isEn() ? lEn : lVi);
+      const paint = () => {
+        const on = activeTypes.has(key);
+        c.style.cssText = 'flex:1;padding:4px 6px;border-radius:5px;cursor:pointer;font:700 11px/1.3 sans-serif;color:#fff;background:' + (on ? aBg : iBg) + ';border:1px solid ' + (on ? '#fff' : '#3a3a3a') + ';opacity:' + (activeTypes.size && !on ? '0.5' : '1');
+      };
+      paint();
+      c.onclick = () => {
+        if (activeTypes.has(key)) activeTypes.delete(key); else activeTypes.add(key);
+        Array.from(chipBar.children).forEach((ch) => ch._repaint && ch._repaint());
+        applyFilter();
+      };
+      c._repaint = paint;
+      return c;
+    };
+    chipBar.append(
+      mkChip('priv', '🔒 Riêng (' + cntPriv + ')', '🔒 Priv (' + cntPriv + ')', '#7f1d1d', '#2b1919'),
+      mkChip('pub', '🌐 Công (' + cntPub + ')', '🌐 Pub (' + cntPub + ')', '#15803d', '#182b1c'),
+      mkChip('liked', '❤️ Đã Like (' + cntLiked + ')', '❤️ Liked (' + cntLiked + ')', '#c2410c', '#2e1c10')
+    );
+
+    sInp.oninput = applyFilter;
+    window.__SC_BAK_MOUNT_ROWS__({ pls, sInp, chipBar, lst, rowItems, multiMap, pickBanner, updatePickBanner, isEn, ctx, me, q, H, st, body, btn, getBakCache, setBakCache });
+  };
+})();
+(() => {
+  const { API_BASE, sl, mk } = window.__SC_ENV__;
+  window.__SC_BAK_MOUNT_ROWS__ = (p) => {
+    const { pls, sInp, chipBar, lst, rowItems, multiMap, pickBanner, updatePickBanner, isEn, ctx, me, q, H, st, body, btn, getBakCache, setBakCache } = p;
+    const scHost = Array('https:', '', 'soundcloud' + '.com', 'tracks').join('/');
+    const LIKES_KEY = '__' + 'LIKES' + '__';
+
+    const dl = (c, e, m) => { const u = URL.createObjectURL(new Blob(Array(c), { type: m })), a = mk('a'); a.href = u; a.download = 'SC_Backup_' + me.username + '_' + new Date().toISOString().slice(0, 10) + '.' + e; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(u); };
+    const es = (v) => '"' + String(v || '').replace(/"/g, '""').replace(/\r?\n/g, ' ') + '"';
+
+    const exportFormatted = (fmtType, items) => {
+      if (!items.length) return alert(isEn() ? 'Please select at least 1 playlist or track!' : 'Hãy tích chọn ít nhất 1 playlist hoặc bài hát!');
+      if (fmtType === 'csv') {
+        const rw = Array('\uFEFF#,Source,Title,Artist,Duration,Genre,Liked_Date,URL,Track_ID');
+        items.forEach((t, i) => rw.push(Array(i + 1, es(t.src), es(t.ti), es(t.ar), es(t.du), es(t.gn), es(t.dt), es(t.ur), t.id).join(',')));
+        dl(rw.join('\r\n'), 'csv', 'text/csv;charset=utf-8');
+        st.textContent = isEn() ? ('✅ Downloaded CSV (' + items.length + ' tracks)!') : ('✅ Đã tải CSV (' + items.length + ' bài)!');
+      } else if (fmtType === 'txt') {
+        const ln = Array('SOUNDCLOUD BACKUP - ' + me.username + ' (' + items.length + ' tracks)', '');
+        items.forEach((t, i) => ln.push((i + 1) + '. [' + t.src + '] ' + t.ar + ' - ' + t.ti + (t.du ? ' (' + t.du + ')' : '') + '\r\n   ' + t.ur));
+        dl(ln.join('\r\n'), 'txt', 'text/plain;charset=utf-8');
+        st.textContent = isEn() ? ('✅ Downloaded TXT (' + items.length + ' tracks)!') : ('✅ Đã tải TXT (' + items.length + ' bài)!');
+      } else {
+        dl(Array.from(new Set(items.map((t) => t.ur))).join('\r\n'), 'txt', 'text/plain;charset=utf-8');
+        st.textContent = isEn() ? '✅ Raw URLs downloaded!' : '✅ Đã tải Link thuần!';
+      }
+    };
+
+    const lkGrp = mk('div', 'display:flex;flex-direction:column');
+    const lkRow = mk('div', 'display:flex;align-items:center;gap:5px;padding:5px 6px;background:#2d2018;border:1px solid #f50;border-radius:4px;font-weight:700;user-select:none');
+    const lkCb = mk('input'); lkCb.type = 'checkbox'; lkCb.checked = true; lkCb.value = LIKES_KEY; lkCb.className = 'sc-pl-row-cb';
+    const lkSp = mk('span', 'flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#ffb380;cursor:pointer', '❤️ Toàn bộ Liked Songs gốc của tôi');
+    lkSp.onclick = (ev) => { if (!ev.ctrlKey && !ev.metaKey && !ev.shiftKey) window.__SC_OPEN_BAK_DETAIL__(LIKES_KEY, 'Liked Songs', null, ctx, exportFormatted); };
+    const lkDrw = window.__SC_BUILD_DRAWER__(LIKES_KEY, 'Liked Songs', true, multiMap, updatePickBanner, me, q, H, st);
+    const lkExpB = mk('button', 'background:#333;color:#fff;border:1px solid #666;border-radius:4px;padding:2px 7px;cursor:pointer;font:700 11px sans-serif', '▾');
+    lkExpB.onclick = (e) => { e.stopPropagation(); lkDrw.toggleDrawer(lkExpB, null); };
+    const lkOpenB = mk('button', 'background:#f50;color:#fff;border:none;border-radius:4px;padding:2px 8px;cursor:pointer;font:700 10.5px sans-serif', 'Open');
+    lkOpenB.onclick = (e) => { e.stopPropagation(); window.__SC_OPEN_BAK_DETAIL__(LIKES_KEY, 'Liked Songs', null, ctx, exportFormatted); };
+    lkRow.append(lkCb, lkSp, lkExpB, lkOpenB);
+    lkGrp.append(lkRow, lkDrw.wrap);
+    lst.appendChild(lkGrp);
+    rowItems.push({ grp: lkGrp, cb: lkCb, name: 'liked songs yêu thích gốc', kind: 'native_likes' });
+
+    pls.forEach((pl) => {
+      const kind = pl._isLikedPl ? 'liked' : (pl.sharing === 'private' ? 'priv' : 'pub');
+      const grp = mk('div', 'display:flex;flex-direction:column');
+      const r = mk('div', 'display:flex;align-items:center;gap:5px;padding:5px 6px;background:#242424;border-radius:4px;user-select:none');
+      const cb = mk('input'); cb.type = 'checkbox'; cb.value = String(pl.id); cb.className = 'sc-pl-row-cb';
+      const author = pl._isLikedPl && pl.user && pl.user.username ? ' • ' + pl.user.username : '';
+      const sp = mk('span', 'flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer;color:#e2e8f0', '🎵 ' + pl.title + author + ' (' + (pl.track_count || 0) + ')');
+      sp.onclick = (ev) => { if (!ev.ctrlKey && !ev.metaKey && !ev.shiftKey) window.__SC_OPEN_BAK_DETAIL__(String(pl.id), pl.title, pl, ctx, exportFormatted); };
+      const drw = window.__SC_BUILD_DRAWER__(String(pl.id), pl.title, true, multiMap, updatePickBanner, me, q, H, st);
+      const expB = mk('button', 'background:#333;color:#fff;border:1px solid #555;border-radius:4px;padding:2px 7px;cursor:pointer;font:700 11px sans-serif', '▾');
+      expB.onclick = (e) => { e.stopPropagation(); drw.toggleDrawer(expB, pl); };
+      const openB = mk('button', 'background:#0284c7;color:#fff;border:none;border-radius:4px;padding:2px 8px;cursor:pointer;font:700 10.5px sans-serif', 'Open');
+      openB.onclick = (e) => { e.stopPropagation(); window.__SC_OPEN_BAK_DETAIL__(String(pl.id), pl.title, pl, ctx, exportFormatted); };
+      const bg = pl._isLikedPl ? '#5a2d0c' : (pl.sharing === 'private' ? '#422' : '#242');
+      const txt = pl._isLikedPl ? '❤️ Liked' : (pl.sharing === 'private' ? 'Riêng' : 'Công');
+      r.append(cb, sp, expB, openB, mk('span', 'font-size:10px;padding:1px 5px;border-radius:3px;background:' + bg, txt));
+      grp.append(r, drw.wrap);
+      lst.appendChild(grp);
+      rowItems.push({ grp, cb, name: ((pl.title || '') + author).toLowerCase(), kind });
+    });
+
+    window.__SC_BAK_FINISH__({ pls, sInp, chipBar, lst, rowItems, multiMap, pickBanner, scHost, LIKES_KEY, exportFormatted, isEn, me, q, H, st, body, btn, sl, API_BASE, getBakCache, setBakCache });
+  };
+})();
+(() => {
+  window.__SC_BAK_FINISH__ = (p) => {
+    const { pls, sInp, chipBar, lst, rowItems, multiMap, pickBanner, scHost, LIKES_KEY, exportFormatted, isEn, me, q, H, st, body, btn, sl, API_BASE, getBakCache, setBakCache } = p;
+
+    const selAllB = btn('Chọn tất cả', '#444', () => {
+      const vis = rowItems.filter((it) => it.grp.style.display !== 'none');
+      const allCk = vis.length > 0 && vis.every((it) => it.cb.checked);
+      vis.forEach((it) => { it.cb.checked = !allCk; });
+    }, 1);
+
+    const gatherAllSelected = async () => {
+      const checkedPlIds = new Set(Array.from(lst.querySelectorAll('input.sc-pl-row-cb:checked')).map((c) => c.value));
+      let out = Array();
+      const fmtFull = (t, src, dt) => {
+        const s = Math.floor((t.duration || 0) / 1000);
+        return { id: t.id, src, ti: t.title || '[Hidden/Deleted]', ar: (t.user && t.user.username) || 'Unknown', du: Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'), gn: t.genre || '', dt: dt || '', ur: t.permalink_url || (scHost + '/' + t.id) };
+      };
+
+      if (checkedPlIds.has(LIKES_KEY)) {
+        let bC = getBakCache();
+        if (!bC) {
+          let it = Array(), u = API_BASE + '/users/' + me.id + '/track_likes?limit=200&linked_partitioning=1&' + q;
+          while (u) {
+            const r = await fetch(u.indexOf('client_id=') !== -1 ? u : u + '&' + q, { headers: H }); if (!r.ok) break;
+            const d = await r.json(); (d.collection || Array()).forEach((x) => { const t = x.track || x; if (t && t.id) it.push(fmtFull(t, 'Liked Songs', (x.created_at || '').slice(0, 10))); });
+            st.textContent = 'Scanning Liked Songs... (' + it.length + ' tracks)'; u = d.next_href || null; await sl(100);
+          }
+          bC = it; setBakCache(it);
+        }
+        out = out.concat(bC);
+      }
+
+      for (const pid of Array.from(checkedPlIds).filter((v) => v !== LIKES_KEY)) {
+        const pm = pls.find((x) => String(x.id) === pid);
+        st.textContent = 'Reading playlist ' + (pm ? pm.title : pid) + '...';
+        const r = await fetch(API_BASE + '/playlists/' + pid + '?' + q, { headers: H });
+        if (r.ok) {
+          const fp = await r.json(), raw = fp.tracks || Array(), ms = raw.filter((t) => t && t.id && !t.title).map((t) => t.id), mp = new Map();
+          raw.forEach((t) => { if (t && t.id && t.title) mp.set(t.id, t); });
+          for (let i = 0; i < ms.length; i += 50) {
+            const z = await fetch(API_BASE + '/tracks?ids=' + ms.slice(i, i + 50).join(',') + '&' + q, { headers: H });
+            if (z.ok) ((await z.json()) || Array()).forEach((t) => { if (t && t.id) mp.set(t.id, t); });
+            await sl(85);
+          }
+          raw.forEach((t) => { if (t && t.id) out.push(fmtFull(mp.get(t.id) || t, fp.title || 'Playlist', '')); });
+        }
+      }
+
+      multiMap.forEach((meta, srcKey) => {
+        if (checkedPlIds.has(String(srcKey)) || !meta.map.size) return;
+        meta.map.forEach((t) => {
+          out.push({ id: t.id, src: meta.title, ti: t.title, ar: t.artist || 'Unknown', du: '', gn: '', dt: '', ur: scHost + '/' + t.id });
+        });
+      });
+
+      return out;
+    };
+
+    st.textContent = isEn()
+      ? 'Tick playlists or click "▾" / "Open" to backup specific tracks (Shift/Ctrl + Click):'
+      : 'Tích Playlist hoặc bấm "▾" / "Open" để sao lưu bài lẻ (Hỗ trợ Shift/Ctrl chọn nhanh):';
+
+    body.append(
+      sInp, chipBar, lst, pickBanner, selAllB,
+      btn('Xuất .CSV (Excel / Sheets)', '#2b7a3e', async () => exportFormatted('csv', await gatherAllSelected()), 1),
+      btn('Xuất .TXT (Danh sách + Link)', '#0a84ff', async () => exportFormatted('txt', await gatherAllSelected()), 1),
+      btn('Xuất Link thuần (yt-dlp)', '#555', async () => exportFormatted('url', await gatherAllSelected()), 1)
+    );
+  };
+})();
+
+// === SHIFT/CTRL INDEX ANCHOR FIX ===
+(() => {
+  if (window.__SC_SHIFT_V2_ACTIVE__) return;
+  window.__SC_SHIFT_V2_ACTIVE__ = true;
+
+  let anchorIdx = -1;
+  let anchorBoxSignature = '';
+
+  const getScrollBox = (el) => {
+    let cur = el.parentElement;
+    while (cur && cur.id !== 'sc-tk') {
+      const oy = cur.style ? cur.style.overflowY : '';
+      if (oy === 'auto' || oy === 'scroll' || cur.dataset.scList === '1') return cur;
+      cur = cur.parentElement;
+    }
+    return document.getElementById('sc-tk');
+  };
+
+  // Tạo chữ ký nhận diện đúng khung danh sách kể cả khi khung hoặc các dòng bên trong bị draw() vẽ lại!
+  const getBoxSig = (box, cb) => {
+    const ui = document.getElementById('sc-tk');
+    if (!ui || !box) return '';
+    const allBoxes = Array.from(ui.querySelectorAll('div')).filter((d) => d.style && d.style.overflowY === 'auto');
+    const bIdx = allBoxes.indexOf(box);
+    const kind = cb.classList.contains('sc-pl-row-cb') ? 'pl' : (cb.classList.contains('sc-inline-tr-cb') ? 'in' : 'tr');
+    return bIdx + ':' + kind + ':' + (box.children ? box.children.length : 0);
+  };
+
+  const getVisibleCbs = (box, sampleCb) => {
+    return Array.from(box.querySelectorAll('input[type="checkbox"]')).filter((x) => {
+      if (x.offsetParent === null) return false;
+      if (sampleCb.classList.contains('sc-pl-row-cb') && !x.classList.contains('sc-pl-row-cb')) return false;
+      if (sampleCb.classList.contains('sc-inline-tr-cb') && !x.classList.contains('sc-inline-tr-cb')) return false;
+      return true;
+    });
+  };
+
+  // Chặn trình xử lý cũ ở B1 và xử lý thống nhất bằng Index-Anchor không sợ Re-render DOM!
+  window.addEventListener('click', (e) => {
+    let ui = document.getElementById('sc-tk');
+    if (!ui && e.view && e.view.document) ui = e.view.document.getElementById('sc-tk');
+    if (!ui || !ui.contains(e.target)) return;
+
+    const tg = e.target.tagName;
+    if (tg === 'BUTTON' || tg === 'SELECT' || tg === 'A' || (tg === 'INPUT' && e.target.type !== 'checkbox')) return;
+
+    let cb = tg === 'INPUT' && e.target.type === 'checkbox' ? e.target : null;
+    let clickedText = false;
+
+    if (!cb) {
+      const row = e.target.closest('div, label');
+      if (row && ui.contains(row)) {
+        const found = Array.from(row.children).find((ch) => ch.tagName === 'INPUT' && ch.type === 'checkbox');
+        if (found) {
+          cb = found;
+          clickedText = true;
+        }
+      }
+    }
+
+    if (!cb) return;
+
+    const box = getScrollBox(cb);
+    const vis = getVisibleCbs(box, cb);
+    const curIdx = vis.indexOf(cb);
+    const sig = getBoxSig(box, cb);
+    if (curIdx === -1) return;
+
+    // 1. Giữ SHIFT + Click (vào ô checkbox HOẶC bấm thẳng vào tên bài hát đều chọn nguyên dải từ A -> B!)
+    if (e.shiftKey && anchorIdx !== -1 && anchorBoxSignature === sig && anchorIdx !== curIdx) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+
+      const targetState = clickedText ? !cb.checked : cb.checked;
+      const start = Math.min(anchorIdx, curIdx);
+      const end = Math.max(anchorIdx, curIdx);
+      const savedScroll = box.scrollTop;
+
+      // Duyệt từng vị trí theo Index và lấy lại danh sách mới sau mỗi bước để tương thích 100% với hàm draw() vẽ lại DOM!
+      for (let i = start; i <= end; i++) {
+        const freshVis = getVisibleCbs(box, cb);
+        const itemCb = freshVis.at(i);
+        if (itemCb && itemCb.checked !== targetState) {
+          itemCb.checked = targetState;
+          if (typeof itemCb.onchange === 'function') itemCb.onchange({ target: itemCb });
+          else itemCb.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+      }
+      box.scrollTop = savedScroll;
+      anchorIdx = curIdx;
+      return;
+    }
+
+    // 2. Giữ CTRL + Click vào dòng chữ (Hoặc click thường): Ghi nhận lại vị trí neo Index chuẩn xác!
+    if (clickedText && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      const savedScroll = box.scrollTop;
+      cb.checked = !cb.checked;
+      if (typeof cb.onchange === 'function') cb.onchange({ target: cb });
+      else cb.dispatchEvent(new Event('change', { bubbles: true }));
+      box.scrollTop = savedScroll;
+    }
+
+    anchorIdx = curIdx;
+    anchorBoxSignature = sig;
+  }, true);
+})();
+
+// === DYNAMIC UNSELECT BUTTON ACROSS ALL TABS ===
+(() => {
+  if (window.__SC_UNSEL_ACTIVE__) return;
+  window.__SC_UNSEL_ACTIVE__ = true;
+
+  const isEn = () => (localStorage.getItem('sc_tk_lang_v1') || 'en') === 'en';
+  const SA_LABELS = new Set(['Select All', 'Chọn tất cả', 'Chọn hết', 'All']);
+
+  const isSelectAllBtn = (b) => {
+    if (!b || b.dataset.scUnselBtn === '1') return false;
+    const t = (b.textContent || '').trim();
+    return SA_LABELS.has(t);
+  };
+
+  // Tìm khung danh sách chứa checkbox tương ứng với từng nút Select All
+  const resolveScope = (saBtn, rootUi) => {
+    const parent = saBtn.parentElement;
+    if (!parent) return null;
+
+    // Trường hợp 1: Ngăn xổ [▾] hoặc Queue hoặc Editor Open (Nút Select All nằm trong thanh công cụ ngay trên danh sách cuộn)
+    const nextEl = parent.nextElementSibling;
+    if (nextEl && (nextEl.style.overflowY === 'auto' || nextEl.querySelector('input[type="checkbox"]'))) {
+      const hasSearch = parent.querySelector('input[type="text"], input:not([type])');
+      if (hasSearch) return { box: nextEl, mode: 'inner', inlineSmall: (saBtn.textContent || '').trim() === 'All' };
+    }
+
+    // Trường hợp 2: Nút Select All nằm dưới danh sách Playlist của các tab Manager, Order, Backup
+    const prevEl = saBtn.previousElementSibling;
+    if (prevEl && prevEl.style && prevEl.style.overflowY === 'auto') {
+      return { box: prevEl, mode: 'pl', inlineSmall: false };
+    }
+
+    const mainScroll = Array.from(rootUi.querySelectorAll('div')).find((d) => d.style && d.style.overflowY === 'auto' && d.clientHeight > 60);
+    return mainScroll ? { box: mainScroll, mode: 'pl', inlineSmall: false } : null;
+  };
+
+  const getMatchingCbs = (scope) => {
+    if (!scope || !scope.box) return Array();
+    return Array.from(scope.box.querySelectorAll('input[type="checkbox"]')).filter((cb) => {
+      if (scope.mode === 'pl') {
+        if (cb.classList.contains('sc-inline-tr-cb')) return false;
+      }
+      const lbl = cb.parentElement ? (cb.parentElement.textContent || '') : '';
+      if (lbl.indexOf('Chain multi-selected') !== -1 || lbl.indexOf('Gộp chung') !== -1 || lbl.indexOf('Chain sets') !== -1) return false;
+      return true;
+    });
+  };
+
+  // Đọc tổng số bài đang chọn (Kể cả bài đang bị ẩn do gõ ô Search bên trong Open Editor!)
+  const getSelectedTotal = (scope, cbs, rootUi) => {
+    let domChecked = cbs.filter((c) => c.checked).length;
+    if (scope.mode === 'inner' && !scope.inlineSmall) {
+      const hdrTxt = rootUi.textContent || '';
+      const m1 = hdrTxt.match(/(?:Selected|Đã chọn):\s*(\d+)/);
+      if (m1) return Math.max(domChecked, parseInt(m1.at(1), 10));
+      const m2 = hdrTxt.match(/\((\d+)\/\d+\)/);
+      if (m2) return Math.max(domChecked, parseInt(m2.at(1), 10));
+    }
+    return domChecked;
+  };
+
+  const clearSelection = (scope, saBtn, rootUi) => {
+    // Nếu đang có chữ lọc trong ô Search của Open Editor -> xóa tạm chữ lọc 1 mili-giây để nhả sạch 100% các bài đang bị ẩn, rồi trả lại chữ lọc!
+    const parent = saBtn.parentElement;
+    const searchInp = scope.mode === 'inner' && parent ? parent.querySelector('input') : null;
+    let savedFilter = '';
+    if (searchInp && searchInp.value) {
+      savedFilter = searchInp.value;
+      searchInp.value = '';
+      if (typeof searchInp.oninput === 'function') searchInp.oninput({ target: searchInp });
+      else searchInp.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+
+    const savedScroll = scope.box ? scope.box.scrollTop : 0;
+    let guard = 0;
+    while (guard < 3000) {
+      guard++;
+      const fresh = getMatchingCbs(scope).filter((c) => c.checked);
+      if (!fresh.length) break;
+      const first = fresh.at(0);
+      const beforeLen = fresh.length;
+      first.checked = false;
+      if (typeof first.onchange === 'function') first.onchange({ target: first });
+      else first.dispatchEvent(new Event('change', { bubbles: true }));
+      // Nếu danh sách KHÔNG vẽ lại DOM thì tắt nhanh toàn bộ trong 1 vòng lặp duy nhất
+      const afterCheck = getMatchingCbs(scope).filter((c) => c.checked);
+      if (afterCheck.length === beforeLen - 1 && document.contains(first)) {
+        afterCheck.forEach((c) => {
+          c.checked = false;
+          if (typeof c.onchange === 'function') c.onchange({ target: c });
+          else c.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+        break;
+      }
+    }
+
+    if (savedFilter && searchInp) {
+      searchInp.value = savedFilter;
+      if (typeof searchInp.oninput === 'function') searchInp.oninput({ target: searchInp });
+      else searchInp.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    if (scope.box) scope.box.scrollTop = savedScroll;
+  };
+
+  const scanAndSyncRoot = (doc) => {
+    if (!doc) return;
+    const ui = doc.getElementById('sc-tk');
+    if (!ui) return;
+
+    const allBtns = Array.from(ui.querySelectorAll('button')).filter(isSelectAllBtn);
+    allBtns.forEach((saBtn) => {
+      const scope = resolveScope(saBtn, ui);
+      if (!scope) return;
+
+      let uBtn = saBtn._unselPartner;
+      if (!uBtn || !doc.contains(uBtn)) {
+        uBtn = doc.createElement('button');
+        uBtn.dataset.scUnselBtn = '1';
+        const isFullWidth = saBtn.style.width === '100%';
+        if (scope.inlineSmall) {
+          uBtn.style.cssText = 'display:none;background:#5c2323;color:#fca5a5;border:1px solid #991b1b;border-radius:4px;padding:3px 6px;cursor:pointer;font:700 10.5px sans-serif;white-space:nowrap';
+        } else {
+          uBtn.style.cssText = 'display:none;background:#5c2323;color:#fecaca;border:1px solid #b91c1c;border-radius:6px;padding:6px 9px;cursor:pointer;font:700 11.5px sans-serif;white-space:nowrap' + (isFullWidth ? ';width:100%' : (saBtn.style.flex ? ';flex:1 1 45%' : ''));
+        }
+        uBtn.onclick = (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          clearSelection(scope, saBtn, ui);
+          syncOne(saBtn, uBtn, scope, ui);
+        };
+        saBtn.insertAdjacentElement('afterend', uBtn);
+        saBtn._unselPartner = uBtn;
+      }
+      syncOne(saBtn, uBtn, scope, ui);
+    });
+  };
+
+  const syncOne = (saBtn, uBtn, scope, ui) => {
+    const cbs = getMatchingCbs(scope);
+    const cnt = getSelectedTotal(scope, cbs, ui);
+    if (cnt > 0) {
+      uBtn.style.display = 'inline-block';
+      if (scope.inlineSmall) {
+        uBtn.textContent = '✕ (' + cnt + ')';
+      } else {
+        uBtn.textContent = isEn() ? ('✕ Unselect (' + cnt + ')') : ('✕ Bỏ chọn (' + cnt + ')');
+      }
+    } else {
+      uBtn.style.display = 'none';
+    }
+  };
+
+  const tick = () => {
+    scanAndSyncRoot(document);
+    if (window.documentPictureInPicture && window.documentPictureInPicture.window) {
+      try { scanAndSyncRoot(window.documentPictureInPicture.window.document); } catch (e) {}
+    }
+  };
+
+  document.addEventListener('click', () => setTimeout(tick, 20), true);
+  document.addEventListener('change', () => setTimeout(tick, 20), true);
+  setInterval(tick, 160);
+})();
