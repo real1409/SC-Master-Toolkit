@@ -3705,3 +3705,59 @@ setTimeout((() => {
     });
   }
 })();
+
+// === VERTICAL FLEX AUTO-EXPAND (POPUP & SIDEBAR) ===
+(() => {
+  // CSS thông minh: Mở khóa max-height cứng cho khung danh sách chính, tự động giãn đầy chiều dọc cửa sổ và đẩy cụm nút xuống sát đáy!
+  const buildFlexCss = (isPip) => {
+    const rootHeight = isPip ? '' : 'height: 100vh !important; max-height: 100vh !important;';
+    return [
+      '#sc-tk { display: flex !important; flex-direction: column !important; box-sizing: border-box !important; ' + rootHeight + ' }',
+      '#sc-tk > div:nth-of-type(1), #sc-tk > div:nth-of-type(2), #sc-tk > div:nth-of-type(3) { flex-shrink: 0 !important; }',
+      '#sc-tk > div:nth-of-type(4) { flex: 1 1 auto !important; min-height: 0 !important; max-height: none !important; display: flex !important; flex-direction: column !important; overflow-y: auto !important; }',
+      '#sc-tk > div:nth-of-type(4) > * { flex-shrink: 0; }',
+      // Riêng khung danh sách cuộn chính (chứa bài hát hoặc playlist) được bung hết chiều dọc còn trống, không giới hạn 220px nữa!
+      '#sc-tk > div:nth-of-type(4) > div[style*="overflow-y: auto"], #sc-tk > div:nth-of-type(4) > div[style*="overflow-y:auto"] { flex: 1 1 140px !important; max-height: none !important; min-height: 120px !important; }'
+    ].join('\n');
+  };
+
+  const applyFlexEverywhere = () => {
+    // 1. Áp dụng bên trong cửa sổ Pop-up (❐) — kéo dài cửa sổ bao nhiêu, danh sách bài hát mở rộng bấy nhiêu!
+    if (window.documentPictureInPicture && window.documentPictureInPicture.window) {
+      try {
+        const pDoc = window.documentPictureInPicture.window.document;
+        if (pDoc && pDoc.head && !pDoc.getElementById('sc-pip-vflex')) {
+          const st = pDoc.createElement('style');
+          st.id = 'sc-pip-vflex';
+          st.textContent = buildFlexCss(true);
+          pDoc.head.appendChild(st);
+        }
+      } catch (e) {}
+    }
+
+    // 2. Áp dụng luôn cho chế độ Thanh bên (◫ Docked Sidebar) trên màn hình cao để cũng tận dụng hết 100% chiều dọc!
+    const isDocked = localStorage.getItem('sc_tk_docked_v1') === '1';
+    const mainUi = document.getElementById('sc-tk');
+    const isMin = mainUi && mainUi.dataset.minimized === '1';
+    let dockFlex = document.getElementById('sc-dock-vflex');
+
+    if (isDocked && mainUi && !mainUi._inPip && !isMin) {
+      if (!dockFlex) {
+        dockFlex = document.createElement('style');
+        dockFlex.id = 'sc-dock-vflex';
+        dockFlex.textContent = buildFlexCss(false);
+        document.head.appendChild(dockFlex);
+      }
+    } else if (dockFlex) {
+      dockFlex.remove();
+    }
+  };
+
+  if (window.documentPictureInPicture) {
+    window.documentPictureInPicture.addEventListener('enter', () => {
+      setTimeout(applyFlexEverywhere, 10);
+      setTimeout(applyFlexEverywhere, 80);
+    });
+  }
+  setInterval(applyFlexEverywhere, 150);
+})();
