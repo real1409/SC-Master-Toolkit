@@ -3100,3 +3100,121 @@ setTimeout((() => {
   document.addEventListener('change', () => setTimeout(tick, 20), true);
   setInterval(tick, 160);
 })();
+
+// === POPUP SHIFT/CTRL MULTI-SELECT FIX ===
+(() => {
+  const bindMultiSelectToDoc = (targetDoc) => {
+    if (!targetDoc || targetDoc._scShiftBound) return;
+    targetDoc._scShiftBound = true;
+
+    let anchorIdx = -1;
+    let anchorSig = '';
+
+    const getScrollBox = (el) => {
+      let cur = el.parentElement;
+      while (cur && cur.id !== 'sc-tk') {
+        const oy = cur.style ? cur.style.overflowY : '';
+        if (oy === 'auto' || oy === 'scroll' || cur.dataset.scList === '1') return cur;
+        cur = cur.parentElement;
+      }
+      return targetDoc.getElementById('sc-tk');
+    };
+
+    const getBoxSig = (box, cb) => {
+      const ui = targetDoc.getElementById('sc-tk');
+      if (!ui || !box) return '';
+      const allBoxes = Array.from(ui.querySelectorAll('div')).filter((d) => d.style && d.style.overflowY === 'auto');
+      const bIdx = allBoxes.indexOf(box);
+      const kind = cb.classList.contains('sc-pl-row-cb') ? 'pl' : (cb.classList.contains('sc-inline-tr-cb') ? 'in' : 'tr');
+      return bIdx + ':' + kind + ':' + (box.children ? box.children.length : 0);
+    };
+
+    const getVisibleCbs = (box, sampleCb) => {
+      if (!box) return Array();
+      return Array.from(box.querySelectorAll('input[type="checkbox"]')).filter((x) => {
+        if (x.offsetParent === null) return false;
+        if (sampleCb.classList.contains('sc-pl-row-cb') && !x.classList.contains('sc-pl-row-cb')) return false;
+        if (sampleCb.classList.contains('sc-inline-tr-cb') && !x.classList.contains('sc-inline-tr-cb')) return false;
+        return true;
+      });
+    };
+
+    targetDoc.addEventListener('click', (e) => {
+      const ui = targetDoc.getElementById('sc-tk');
+      if (!ui || !ui.contains(e.target)) return;
+
+      const tg = e.target.tagName;
+      if (tg === 'BUTTON' || tg === 'SELECT' || tg === 'A' || (tg === 'INPUT' && e.target.type !== 'checkbox')) return;
+
+      let cb = tg === 'INPUT' && e.target.type === 'checkbox' ? e.target : null;
+      let clickedText = false;
+
+      if (!cb) {
+        const row = e.target.closest('div, label');
+        if (row && ui.contains(row)) {
+          const found = Array.from(row.children).find((ch) => ch.tagName === 'INPUT' && ch.type === 'checkbox');
+          if (found) {
+            cb = found;
+            clickedText = true;
+          }
+        }
+      }
+
+      if (!cb) return;
+
+      const box = getScrollBox(cb);
+      const vis = getVisibleCbs(box, cb);
+      const curIdx = vis.indexOf(cb);
+      const sig = getBoxSig(box, cb);
+      if (curIdx === -1) return;
+
+      if (e.shiftKey && anchorIdx !== -1 && anchorSig === sig && anchorIdx !== curIdx) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+
+        const targetState = clickedText ? !cb.checked : cb.checked;
+        const start = Math.min(anchorIdx, curIdx);
+        const end = Math.max(anchorIdx, curIdx);
+        const savedScroll = box ? box.scrollTop : 0;
+
+        for (let i = start; i <= end; i++) {
+          const freshVis = getVisibleCbs(box, cb);
+          const itemCb = freshVis.at(i);
+          if (itemCb && itemCb.checked !== targetState) {
+            itemCb.checked = targetState;
+            if (typeof itemCb.onchange === 'function') itemCb.onchange({ target: itemCb });
+            else itemCb.dispatchEvent(new Event('change', { bubbles: true }));
+          }
+        }
+        if (box) box.scrollTop = savedScroll;
+        anchorIdx = curIdx;
+        return;
+      }
+
+      if (clickedText && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        const savedScroll = box ? box.scrollTop : 0;
+        cb.checked = !cb.checked;
+        if (typeof cb.onchange === 'function') cb.onchange({ target: cb });
+        else cb.dispatchEvent(new Event('change', { bubbles: true }));
+        if (box) box.scrollTop = savedScroll;
+      }
+
+      anchorIdx = curIdx;
+      anchorSig = sig;
+    }, true);
+  };
+
+  // Theo dõi liên tục: Hễ cửa sổ Pop-up (Document Picture-in-Picture) mở ra là gắn ngay bộ Shift/Ctrl + Unselect Trigger vào!
+  setInterval(() => {
+    if (window.documentPictureInPicture && window.documentPictureInPicture.window) {
+      try {
+        const pDoc = window.documentPictureInPicture.window.document;
+        if (pDoc && !pDoc._scShiftBound) {
+          bindMultiSelectToDoc(pDoc);
+        }
+      } catch (e) {}
+    }
+  }, 150);
+})();
