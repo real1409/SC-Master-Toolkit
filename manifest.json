@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "SC Master Toolkit",
-  "version": "2.2.0",
-  "description": "Bulk-sync SoundCloud Likes to playlists, grab mixes, drip-like safely, edit/move tracks, and export UTF-8 backups.",
+  "version": "2.3.1",
+  "description": "Search, bulk-sync, edit, copy/cut, reorder, and backup SoundCloud Liked Songs, own playlists & liked playlists.",
   "permissions": [
     "storage"
   ],
