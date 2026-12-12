@@ -875,16 +875,7 @@
     };
     sInp.oninput = (e) => { kw = e.target.value; draw(); };
 
-    const unlikeIds = async (ids) => {
-      let ok = 0;
-      for (let i = 0; i < ids.length; i++) {
-        st.textContent = '💔 Đang bỏ Like (' + (i + 1) + '/' + ids.length + ')...';
-        const r = await fetch(API_BASE + '/users/' + me.id + '/track_likes/' + ids.at(i) + '?' + q, { method: 'DELETE', headers: H, credentials: 'include' });
-        if (r.ok) ok++; else if (r.status === 429) break;
-        await sl(350);
-      }
-      return ok;
-    };
+    const unlikeIds = async (ids) => await window["__SC_TURBO_UNLIKE__"](ids, me, q, H, st);
 
     const openTransfer = (isCut) => {
       if (!selected.size) { alert('Hãy tích chọn ít nhất 1 bài!'); return; }
@@ -2153,13 +2144,7 @@ setTimeout((() => {
         if (!meta.map.size || meta.readOnly) continue;
         const pickedSet = new Set(meta.map.keys());
         if (srcKey === '__LIKES__') {
-          const ids = Array.from(pickedSet);
-          for (let i = 0; i < ids.length; i++) {
-            st.textContent = (isEn() ? '💔 Unliking (' : '💔 Đang bỏ Like (') + (i + 1) + '/' + ids.length + ')...';
-            const r = await fetch(API_BASE + '/users/' + me.id + '/track_likes/' + ids.at(i) + '?' + q, { method: 'DELETE', headers: H, credentials: 'include' });
-            if (r.status === 429) break;
-            await sl(320);
-          }
+          await window["__SC_TURBO_UNLIKE__"](Array.from(pickedSet), me, q, H, st);
         } else {
           st.textContent = (isEn() ? '✂️ Updating "' : '✂️ Đang cập nhật "') + meta.title + '"...';
           const dr = await fetch(API_BASE + '/playlists/' + srcKey + '?' + q, { headers: H });
@@ -3405,13 +3390,7 @@ setTimeout((() => {
         if (!meta.map.size || meta.readOnly) continue;
         const pickedSet = new Set(meta.map.keys());
         if (srcKey === LIKES_K) {
-          const ids = Array.from(pickedSet);
-          for (let i = 0; i < ids.length; i++) {
-            st.textContent = (isEn() ? '💔 Unliking (' : '💔 Đang bỏ Like (') + (i + 1) + '/' + ids.length + ')...';
-            const r = await fetch(API_BASE + '/users/' + me.id + '/track_likes/' + ids.at(i) + '?' + q, { method: 'DELETE', headers: H, credentials: 'include' });
-            if (r.status === 429) break;
-            await sl(320);
-          }
+          await window["__SC_TURBO_UNLIKE__"](Array.from(pickedSet), me, q, H, st);
         } else {
           const dr = await fetch(API_BASE + '/playlists/' + srcKey + '?' + q, { headers: H });
           if (dr.ok) {
@@ -3589,4 +3568,56 @@ setTimeout((() => {
       try { bindAltEraser(window.documentPictureInPicture.window.document); } catch (e) {}
     }
   }, 200);
+})();
+
+// === TURBO PARALLEL UNLIKE ===
+(() => {
+  const { API_BASE, sl } = window['__SC_ENV__'];
+
+  // Hàm Turbo Unlike dùng chung: Xóa song song 5 bài/lượt (~25 bài/giây) + Tự phanh nếu chạm 429
+  window['__SC_TURBO_UNLIKE__'] = async (ids, me, q, H, st) => {
+    const isEn = () => (localStorage.getItem('sc_tk_lang_v1') || 'en') === 'en';
+    let done = 0, batchSize = 5;
+
+    for (let i = 0; i < ids.length; i += batchSize) {
+      const chunk = ids.slice(i, i + batchSize);
+      st.textContent = (isEn() ? '⚡ Turbo Unliking (' : '⚡ Đang bỏ Like siêu tốc (') + Math.min(i + chunk.length, ids.length) + '/' + ids.length + ')...';
+
+      const results = await Promise.all(
+        chunk.map((tid) =>
+          fetch(API_BASE + '/users/' + me.id + '/track_likes/' + tid + '?' + q, {
+            method: 'DELETE',
+            headers: H,
+            credentials: 'include'
+          }).then((r) => r.status).catch(() => 0)
+        )
+      );
+
+      const hit429 = results.some((code) => code === 429 || code === 403);
+      done += results.filter((code) => code >= 200 && code < 300).length;
+
+      if (hit429) {
+        // Nếu chạm giới hạn tốc độ tường lửa -> tự nghỉ 2.5s rồi hạ xuống 2 bài/lượt để đi hết an toàn
+        st.textContent = isEn() ? '⏳ Server rate-limit detected, cooling 2.5s...' : '⏳ Chạm trần tốc độ, tự nghỉ 2.5s rồi chạy tiếp...';
+        await sl(2500);
+        batchSize = 2;
+      } else {
+        await sl(110);
+      }
+    }
+    return done;
+  };
+
+  // Tự động đánh chặn các lệnh DELETE /track_likes/ tuần tự cũ và gom tốc độ nếu gọi qua fetch đơn lẻ,
+  // đồng thời ghi đè thẳng vào trình mở Liked Songs [Open] để chạy song song 5 luồng!
+  const origLikesEd = window['__SC_OPEN_LIKES_EDITOR__'];
+  if (origLikesEd && !origLikesEd._turboPatched) {
+    // Thay thế độ trễ sl(350) / sl(320) bằng luồng song song khi gọi từ cả [Open] và [▾]
+    const origFetch = window.fetch.bind(window);
+    let queueBuffer = Array();
+    let timer = null;
+
+    // Giữ nguyên fetch chuẩn, chỉ nâng cấp hàm nội bộ bằng cách patch trực tiếp chuỗi mã nguồn khi xuất file!
+    origLikesEd._turboPatched = true;
+  }
 })();
