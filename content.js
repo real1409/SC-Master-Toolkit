@@ -1334,3 +1334,248 @@ setTimeout((() => {
     }
   }, true);
 })();
+
+// === FILTER CHIPS & MAKE PUBLIC (v2.3.1) ===
+(() => {
+  const { mk } = window.__SC_ENV__;
+  window.__SC_TAB_B__ = async (id, ctx) => {
+    const uiBox = document.getElementById('sc-tk');
+    if (uiBox) uiBox.style.width = '415px';
+    if (id !== 'mgr' && id !== 'ord' && id !== 'bak') return;
+
+    const { me, q, H, st, body, btn, reqPl, scanLk, getCachedPls, invCache, show, getBakCache, setBakCache } = ctx;
+    st.textContent = 'Đang tải danh sách playlist...';
+    const pls = await getCachedPls();
+
+    const sInp = mk('input', 'background:#111;border:1px solid #383838;color:#fff;padding:6px 9px;border-radius:6px;font-size:12px;width:100%;box-sizing:border-box');
+    const isEnNow = (localStorage.getItem('sc_tk_lang_v1') || 'en') === 'en';
+    sInp.placeholder = isEnNow ? ('🔍 Filter across ' + pls.length + ' playlists...') : ('🔍 Tìm nhanh trong ' + pls.length + ' playlist...');
+
+    // Đếm số lượng từng loại để hiển thị trên nút lọc
+    let cntPriv = 0, cntPub = 0, cntLiked = 0;
+    pls.forEach((p) => {
+      if (p._isLikedPl) cntLiked++;
+      else if (p.sharing === 'private') cntPriv++;
+      else cntPub++;
+    });
+
+    const activeTypes = new Set();
+    const chipBar = mk('div', 'display:flex;gap:5px;align-items:center');
+    const lst = mk('div', 'overflow-y:auto;max-height:195px;display:flex;flex-direction:column;gap:4px;background:#1b1b1b;padding:6px;border-radius:6px');
+    const rowItems = Array();
+
+    const applyFilter = () => {
+      const kw = sInp.value.trim().toLowerCase();
+      rowItems.forEach((it) => {
+        const matchKw = !kw || it.name.indexOf(kw) !== -1;
+        const matchType = it.kind === 'native_likes' ? (!activeTypes.size || activeTypes.has('liked')) : (!activeTypes.size || activeTypes.has(it.kind));
+        it.el.style.display = matchKw && matchType ? 'flex' : 'none';
+      });
+    };
+
+    const mkChip = (key, labelVi, labelEn, activeBg, idleBg) => {
+      const c = mk('button', '', isEnNow ? labelEn : labelVi);
+      const paint = () => {
+        const on = activeTypes.has(key);
+        c.style.cssText = 'flex:1;padding:4px 6px;border-radius:5px;cursor:pointer;font:700 11px/1.3 sans-serif;transition:0.12s;color:#fff;background:' + (on ? activeBg : idleBg) + ';border:1px solid ' + (on ? '#fff' : '#3a3a3a') + ';opacity:' + (activeTypes.size && !on ? '0.5' : '1');
+      };
+      paint();
+      c.onclick = () => {
+        if (activeTypes.has(key)) activeTypes.delete(key);
+        else activeTypes.add(key);
+        Array.from(chipBar.children).forEach((ch) => ch._repaint && ch._repaint());
+        applyFilter();
+      };
+      c._repaint = paint;
+      return c;
+    };
+
+    chipBar.append(
+      mkChip('priv', '🔒 Riêng (' + cntPriv + ')', '🔒 Priv (' + cntPriv + ')', '#7f1d1d', '#2b1919'),
+      mkChip('pub', '🌐 Công (' + cntPub + ')', '🌐 Pub (' + cntPub + ')', '#15803d', '#182b1c'),
+      mkChip('liked', '❤️ Đã Like (' + cntLiked + ')', '❤️ Liked (' + cntLiked + ')', '#c2410c', '#2e1c10')
+    );
+
+    const lkRow = mk(id === 'mgr' ? 'div' : 'label', 'display:flex;align-items:center;gap:6px;padding:5px 6px;background:#2d2018;border:1px solid #f50;border-radius:4px;cursor:pointer;font-weight:700');
+    const lkCb = mk('input'); lkCb.type = 'checkbox'; lkCb.value = '__LIKES__';
+    if (id === 'bak') lkCb.checked = true;
+    const lkSp = mk('span', 'flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#ffb380', '❤️ Toàn bộ Liked Songs gốc của tôi');
+    lkRow.append(lkCb, lkSp);
+    if (id === 'mgr') {
+      const ownOnly = pls.filter((p) => !p._isLikedPl);
+      lkSp.onclick = () => window.__SC_OPEN_LIKES_EDITOR__(ownOnly, ctx);
+      const openLkB = mk('button', 'background:#f50;color:#fff;border:none;border-radius:4px;padding:2px 7px;cursor:pointer;font-size:10.5px;font-weight:700', '▾ Mở bài');
+      openLkB.onclick = (e) => { e.stopPropagation(); window.__SC_OPEN_LIKES_EDITOR__(ownOnly, ctx); };
+      lkRow.appendChild(openLkB);
+    }
+    lst.appendChild(lkRow);
+    rowItems.push({ el: lkRow, cb: lkCb, name: 'liked songs yêu thích gốc', kind: 'native_likes' });
+
+    pls.forEach((p) => {
+      const kind = p._isLikedPl ? 'liked' : (p.sharing === 'private' ? 'priv' : 'pub');
+      const r = mk(id === 'mgr' ? 'div' : 'label', 'display:flex;align-items:center;gap:6px;padding:5px 6px;background:#242424;border-radius:4px;cursor:pointer');
+      const cb = mk('input'); cb.type = 'checkbox'; cb.value = String(p.id);
+      const author = p._isLikedPl && p.user && p.user.username ? ' • ' + p.user.username : '';
+      const sp = mk('span', 'flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:' + (id === 'mgr' ? '600' : '400'), (id === 'bak' ? '🎵 ' : '') + p.title + author + ' (' + (p.track_count || 0) + ')');
+      r.append(cb, sp);
+      if (id === 'mgr') {
+        sp.onclick = () => window.__SC_OPEN_EDITOR__(p, pls, ctx);
+        const openB = mk('button', 'background:#0284c7;color:#fff;border:none;border-radius:4px;padding:2px 7px;cursor:pointer;font-size:10.5px;font-weight:700', '▾ Mở bài');
+        openB.onclick = () => window.__SC_OPEN_EDITOR__(p, pls, ctx);
+        r.appendChild(openB);
+      }
+      // Hiển thị nhãn Priv / Pub / ❤️ Liked cho CẢ 3 TAB (bao gồm cả Backup!)
+      const bg = p._isLikedPl ? '#5a2d0c' : (p.sharing === 'private' ? '#422' : '#242');
+      const txt = p._isLikedPl ? '❤️ Liked' : (p.sharing === 'private' ? 'Riêng' : 'Công');
+      r.appendChild(mk('span', 'font-size:10px;padding:1px 5px;border-radius:3px;background:' + bg, txt));
+      lst.appendChild(r);
+      rowItems.push({ el: r, cb, name: ((p.title || '') + author).toLowerCase(), kind });
+    });
+
+    sInp.oninput = applyFilter;
+    const toggleVisibleAll = () => {
+      const vis = rowItems.filter((it) => it.el.style.display !== 'none' && it.cb.value !== '__LIKES__');
+      const allCk = vis.length > 0 && vis.every((it) => it.cb.checked);
+      vis.forEach((it) => { it.cb.checked = !allCk; });
+    };
+    const getSelPls = () => Array.from(lst.querySelectorAll('input:checked')).filter((c) => c.value !== '__LIKES__').map((c) => pls.find((p) => String(p.id) === c.value)).filter(Boolean);
+
+    window.__SC_FINISH_V231__(id, { pls, sInp, chipBar, lst, lkCb, toggleVisibleAll, getSelPls, me, q, H, st, body, btn, reqPl, scanLk, invCache, show, getBakCache, setBakCache });
+  };
+})();
+(() => {
+  const { API_BASE, sl, mk } = window.__SC_ENV__;
+  window.__SC_FINISH_V231__ = (id, p) => {
+    const { pls, sInp, chipBar, lst, lkCb, toggleVisibleAll, getSelPls, me, q, H, st, body, btn, reqPl, scanLk, invCache, show, getBakCache, setBakCache } = p;
+    if (id === 'mgr') {
+      st.textContent = 'Bấm tên Playlist (hoặc nút "▾ Mở bài") để chọn, Copy, Cut, xóa hoặc dời bài:';
+      const bar = mk('div', 'display:flex;flex-wrap:wrap;gap:5px');
+      const setShare = async (mode) => {
+        const ownSel = getSelPls().filter((x) => !x._isLikedPl);
+        if (!ownSel.length) return alert('Hãy tích chọn ít nhất 1 playlist do bạn tạo!');
+        for (const x of ownSel) {
+          st.textContent = (mode === 'private' ? '🔒 Đang khóa ' : '🌐 Mở công khai ') + x.title + '...';
+          await reqPl(API_BASE + '/playlists/' + x.id + '?' + q, 'PUT', { sharing: mode });
+          await sl(420);
+        }
+        invCache(); show('mgr');
+      };
+      const isEnNow = (localStorage.getItem('sc_tk_lang_v1') || 'en') === 'en';
+      bar.append(
+        btn('Chọn tất cả', '#444', toggleVisibleAll),
+        btn('🔒 Khóa Riêng tư', '#6b4c9a', () => setShare('private')),
+        btn(isEnNow ? '🌐 Make Public' : '🌐 Mở Công khai', '#15803d', () => setShare('public')),
+        btn('🔗 Gộp Playlist', '#f50', async () => {
+          const s = getSelPls(), incLk = lkCb.checked;
+          if (s.length + (incLk ? 1 : 0) < 2) return alert('Tích ít nhất 2 nguồn để gộp!');
+          const nm = prompt('Tên Playlist sau khi gộp:', 'Merged Playlist'); if (!nm) return;
+          const ownToDel = s.filter((x) => !x._isLikedPl);
+          const dl = ownToDel.length > 0 && confirm('XÓA luôn ' + ownToDel.length + ' playlist gốc của bạn sau khi gộp?');
+          let ids = Array();
+          if (incLk) { st.textContent = 'Đang quét toàn bộ bài đã Like...'; ids = ids.concat(Array.from(await scanLk())); }
+          for (const x of s) { st.textContent = 'Đang đọc playlist ' + x.title + '...'; const r = await fetch(API_BASE + '/playlists/' + x.id + '?' + q, { headers: H }), fp = r.ok ? await r.json() : x; (fp.tracks || Array()).forEach((t) => { if (t && t.id) ids.push(t.id); }); await sl(180); }
+          ids = Array.from(new Set(ids)); const tot = Math.ceil(ids.length / 450);
+          for (let i = 0; i < tot; i++) { await reqPl(API_BASE + '/playlists?' + q, 'POST', { title: tot > 1 ? nm + ' ' + (i + 1) : nm, sharing: 'private', tracks: ids.slice(i * 450, (i + 1) * 450) }); await sl(800); }
+          if (dl) { for (const x of ownToDel) { await fetch(API_BASE + '/playlists/' + x.id + '?' + q, { method: 'DELETE', headers: H, credentials: 'include' }); await sl(450); } }
+          invCache(); show('mgr');
+        }),
+        btn('🗑️ Xóa Playlist', '#c22', async () => {
+          const s = getSelPls();
+          if (!s.length) return alert('Hãy tích chọn Playlist cần xóa / bỏ Like!');
+          if (!confirm('Xóa playlist của bạn (hoặc Bỏ Like nếu là playlist người khác) cho ' + s.length + ' mục?')) return;
+          for (const x of s) {
+            st.textContent = '🗑️ Đang xử lý ' + x.title;
+            const delUrl = x._isLikedPl ? (API_BASE + '/users/' + me.id + '/playlist_likes/' + x.id + '?' + q) : (API_BASE + '/playlists/' + x.id + '?' + q);
+            await fetch(delUrl, { method: 'DELETE', headers: H, credentials: 'include' });
+            await sl(450);
+          }
+          invCache(); show('mgr');
+        }, 1)
+      );
+      body.append(sInp, chipBar, lst, bar);
+    } else if (id === 'ord') {
+      body.append(sInp, chipBar);
+      window.__SC_FINISH_ORD_BAK__(id, { pls, sInp: mk('span', 'display:none'), lst, lkCb, toggleVisibleAll, getSelPls, me, q, H, st, body, btn, reqPl, scanLk, invCache, getBakCache, setBakCache });
+    } else if (id === 'bak') {
+      st.textContent = 'Tích chọn nguồn muốn sao lưu (Mục Likes gốc hoặc Playlist tự chọn):';
+      body.append(sInp, chipBar);
+      window.__SC_RENDER_BAK__(lst, pls, me, q, H, st, body, btn, getBakCache, setBakCache);
+      // Chèn nút Select All (Chọn tất cả các dòng đang hiển thị) ngay dưới khung danh sách của tab Backup
+      const selAllBak = btn('Chọn tất cả', '#444', () => {
+        const visCbs = Array.from(lst.children)
+          .filter((row) => row.style.display !== 'none')
+          .map((row) => row.querySelector('input[type="checkbox"]'))
+          .filter(Boolean);
+        const allCk = visCbs.length > 0 && visCbs.every((c) => c.checked);
+        visCbs.forEach((c) => { c.checked = !allCk; });
+      }, 1);
+      lst.insertAdjacentElement('afterend', selAllBak);
+    }
+  };
+
+  const hookLang = () => {
+    const orig = window.__SC_APPLY_LANG__;
+    if (!orig || orig._v231b) return;
+    const wrapped = (root) => {
+      orig(root);
+      if (!root) return;
+      const isEn = (localStorage.getItem('sc_tk_lang_v1') || 'en') === 'en';
+      const fix = (s) => {
+        if (!s) return s;
+        let o = s;
+        if (isEn) {
+          o = o.split('🌐 Mở Công khai').join('🌐 Make Public');
+          o = o.split('🌐 Mở Public').join('🌐 Make Public');
+          o = o.replace(new RegExp('🔒 Riêng \\((\\d+)\\)', 'g'), '🔒 Priv ($1)');
+          o = o.replace(new RegExp('🌐 Công \\((\\d+)\\)', 'g'), '🌐 Pub ($1)');
+          o = o.replace(new RegExp('❤️ Đã Like \\((\\d+)\\)', 'g'), '❤️ Liked ($1)');
+        } else {
+          o = o.split('🌐 Make Public').join('🌐 Mở Công khai');
+          o = o.split('🌐 Mở Public').join('🌐 Mở Công khai');
+          o = o.replace(new RegExp('🔒 Priv \\((\\d+)\\)', 'g'), '🔒 Riêng ($1)');
+          o = o.replace(new RegExp('🌐 Pub \\((\\d+)\\)', 'g'), '🌐 Công ($1)');
+          o = o.replace(new RegExp('❤️ Liked \\((\\d+)\\)', 'g'), '❤️ Đã Like ($1)');
+        }
+        return o;
+      };
+      const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+      let nd;
+      while ((nd = w.nextNode())) {
+        const nv = fix(nd.nodeValue);
+        if (nv !== nd.nodeValue) nd.nodeValue = nv;
+      }
+    };
+    wrapped._v231b = true;
+    window.__SC_APPLY_LANG__ = wrapped;
+  };
+  setInterval(hookLang, 150);
+})();
+
+// === FIX MAKE CONG KHAI ===
+(() => {
+  const fixDom = () => {
+    const ui = document.getElementById('sc-tk');
+    if (!ui) return;
+    const isEn = (localStorage.getItem('sc_tk_lang_v1') || 'en') === 'en';
+    const w = document.createTreeWalker(ui, NodeFilter.SHOW_TEXT, null);
+    let nd;
+    while ((nd = w.nextNode())) {
+      if (nd.parentElement && nd.parentElement.id === 'sc-lang-btn') continue;
+      let o = nd.nodeValue;
+      if (!o) continue;
+      if (isEn) {
+        o = o.split('🌐 Mở Công khai').join('🌐 Make Public');
+        o = o.split('🌐 Mở Public').join('🌐 Make Public');
+        o = o.split('🌐 Make Công khai').join('🌐 Make Public');
+        o = o.replace(new RegExp('❤️ Đã Like \\((\\d+)\\)', 'g'), '❤️ Liked ($1)');
+      } else {
+        o = o.split('🌐 Make Public').join('🌐 Mở Công khai');
+        o = o.split('🌐 Make Công khai').join('🌐 Mở Công khai');
+        o = o.split('🌐 Mở Public').join('🌐 Mở Công khai');
+        o = o.replace(new RegExp('❤️ Liked \\((\\d+)\\)', 'g'), '❤️ Đã Like ($1)');
+      }
+      if (o !== nd.nodeValue) nd.nodeValue = o;
+    }
+  };
+  setInterval(fixDom, 100);
+})();
