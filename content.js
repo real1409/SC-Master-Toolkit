@@ -3621,3 +3621,57 @@ setTimeout((() => {
     origLikesEd._turboPatched = true;
   }
 })();
+
+// === PIP INSTANT LANG SYNC FIX ===
+(() => {
+  const EXTRA = Array(
+    Array('💔 Bỏ Like mục chọn', '💔 Unlike Selected'),
+    Array('Bỏ Like mục chọn', 'Unlike Selected'),
+    Array('✂️ Giữ N bài...', '✂️ Keep N...'),
+    Array('Giữ N bài...', 'Keep N...'),
+    Array('🗑️ Xóa các bài chọn', '🗑️ Delete Tracks'),
+    Array('Bỏ chọn hết', 'Unselect All'),
+    Array('Bỏ chọn bài lẻ', 'Unselect tracks'),
+    Array('Bỏ chọn', 'Unselect')
+  );
+
+  const patchCoreLang = () => {
+    const orig = window['__SC_APPLY_LANG__'];
+    if (!orig || orig._pipSynced) return;
+    const wrapped = (root) => {
+      orig(root);
+      if (!root) return;
+      const isEn = (localStorage.getItem('sc_tk_lang_v1') || 'en') === 'en';
+      const ownerDoc = root.ownerDocument || document;
+      const w = ownerDoc.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+      let nd;
+      while ((nd = w.nextNode())) {
+        if (nd.parentElement && nd.parentElement.id === 'sc-lang-btn') continue;
+        let o = nd.nodeValue;
+        if (!o) continue;
+        for (let i = 0; i < EXTRA.length; i++) {
+          const vi = EXTRA.at(i).at(0), en = EXTRA.at(i).at(1);
+          const from = isEn ? vi : en, to = isEn ? en : vi;
+          if (o.indexOf(from) !== -1) o = o.split(from).join(to);
+        }
+        if (o !== nd.nodeValue) nd.nodeValue = o;
+      }
+    };
+    wrapped._pipSynced = true;
+    window['__SC_APPLY_LANG__'] = wrapped;
+  };
+
+  patchCoreLang();
+  setInterval(() => {
+    patchCoreLang();
+    // Quét đồng bộ cho cả trang chính lẫn bên trong cửa sổ Pop-up (PiP)!
+    const mainUi = document.getElementById('sc-tk');
+    if (mainUi && window['__SC_APPLY_LANG__']) window['__SC_APPLY_LANG__'](mainUi);
+    if (window.documentPictureInPicture && window.documentPictureInPicture.window) {
+      try {
+        const pipUi = window.documentPictureInPicture.window.document.getElementById('sc-tk');
+        if (pipUi && window['__SC_APPLY_LANG__']) window['__SC_APPLY_LANG__'](pipUi);
+      } catch (e) {}
+    }
+  }, 150);
+})();
