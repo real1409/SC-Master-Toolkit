@@ -3218,3 +3218,375 @@ setTimeout((() => {
     }
   }, 150);
 })();
+
+// === AUTO-OVERFLOW (1),(2) & RANGE UNSELECT ===
+(() => {
+  const { API_BASE, sl } = window.__SC_ENV__;
+
+  // Hàm dùng chung: Tự động lấp đầy Playlist đích tới 500 bài, phần dư tự nhét tiếp / tạo mới "Tên (1)", "Tên (2)"...
+  window.__SC_SMART_OVERFLOW_SAVE__ = async (opts) => {
+    const { targetVal, customName, pickedIds, pls, q, H, st, reqPl, isEn } = opts;
+    if (!pickedIds.length) return { ok: false, destName: '' };
+
+    const putOrPost = async (url, method, bodyPl) => {
+      const r = await reqPl(url, method, bodyPl);
+      return r;
+    };
+
+    // Trường hợp 1: Tạo Playlist mới từ đầu (nếu > 500 bài tự tách thành Name, Name (1), Name (2)...)
+    if (targetVal === '__NEW__') {
+      const base = (customName || '').trim();
+      if (!base) { alert(isEn ? 'Enter a playlist name!' : 'Hãy nhập tên Playlist mới!'); return { ok: false, destName: '' }; }
+      const tot = Math.ceil(pickedIds.length / 500);
+      let allOk = true;
+      for (let i = 0; i < tot; i++) {
+        const ti = i === 0 ? base : (base + ' (' + i + ')');
+        const ch = pickedIds.slice(i * 500, (i + 1) * 500);
+        st.textContent = (isEn ? '✨ Creating "' : '✨ Đang tạo "') + ti + '" (' + ch.length + '/500)...';
+        const r = await putOrPost(API_BASE + '/playlists?' + q, 'POST', { title: ti, sharing: 'private', tracks: ch });
+        if (!r.ok) allOk = false;
+        await sl(750);
+      }
+      return { ok: allOk, destName: tot > 1 ? (base + ' ... ' + base + ' (' + (tot - 1) + ')') : base };
+    }
+
+    // Trường hợp 2: Chuyển vào một Playlist có sẵn -> Lấp đầy 500 bài, còn dư tự nối tiếp sang "Tên (1)", "Tên (2)"...
+    st.textContent = isEn ? '⏳ Checking destination playlist capacity...' : '⏳ Đang kiểm tra sức chứa playlist đích...';
+    const dr = await fetch(API_BASE + '/playlists/' + targetVal + '?' + q, { headers: H });
+    if (!dr.ok) { st.textContent = '❌ Error reading destination: ' + dr.status; return { ok: false, destName: '' }; }
+    const dest = await dr.json();
+    const shareMode = dest.sharing || 'private';
+    const baseTitle = (dest.title || 'Playlist').replace(/\s*\(\d+\)$/, '').trim();
+
+    // Tìm toàn bộ chuỗi họ hàng có sẵn: "Base", "Base (1)", "Base (2)"... để lọc trùng & tận dụng chỗ trống!
+    const family = Array({ n: 0, id: dest.id, title: dest.title, full: dest });
+    const ownPls = (pls || Array()).filter((p) => !p._isLikedPl && String(p.id) !== String(dest.id));
+    for (const p of ownPls) {
+      const ti = (p.title || '').trim();
+      if (ti.toLowerCase().indexOf(baseTitle.toLowerCase() + ' (') === 0 && ti.endsWith(')')) {
+        const numPart = ti.slice(baseTitle.length + 2, -1).trim();
+        if (/^\d+$/.test(numPart)) {
+          const pr = await fetch(API_BASE + '/playlists/' + p.id + '?' + q, { headers: H });
+          const pFull = pr.ok ? await pr.json() : p;
+          family.push({ n: parseInt(numPart, 10), id: pFull.id, title: pFull.title, full: pFull });
+          await sl(90);
+        }
+      }
+    }
+    family.sort((a, b) => a.n - b.n);
+
+    const globalExist = new Set();
+    family.forEach((f) => ((f.full.tracks || Array()).forEach((t) => { if (t && t.id) globalExist.add(t.id); })));
+
+    let rem = pickedIds.filter((id) => !globalExist.has(id));
+    if (!rem.length) return { ok: true, destName: dest.title };
+
+    const touchedNames = Array();
+    let allOk = true;
+
+    // Lấp đầy lần lượt các playlist đang có chỗ trống (< 500 bài) trong họ "Base", "Base (1)"...
+    for (const f of family) {
+      if (!rem.length) break;
+      const curIds = (f.full.tracks || Array()).map((t) => t && t.id).filter(Boolean);
+      const free = 500 - curIds.length;
+      if (free <= 0) continue;
+      const add = rem.splice(0, free);
+      const merged = curIds.concat(add);
+      st.textContent = (isEn ? '📦 Filling "' : '📦 Đang lấp vào "') + f.title + '" (' + merged.length + '/500)...';
+      const ur = await putOrPost(API_BASE + '/playlists/' + f.id + '?' + q, 'PUT', { tracks: merged });
+      if (!ur.ok) allOk = false;
+      else {
+        touchedNames.push(f.title);
+        const pRef = (pls || Array()).find((x) => String(x.id) === String(f.id));
+        if (pRef) {
+          pRef.track_count = merged.length;
+          if (pRef._titleSpan) pRef._titleSpan.textContent = pRef.title + ' (' + merged.length + ')';
+        }
+      }
+      if (window.__SC_CLEAR_TR_CACHE__) window.__SC_CLEAR_TR_CACHE__(f.id);
+      await sl(700);
+    }
+
+    // Nếu vẫn còn bài dư -> Tự động đẻ thêm "Base (1)", "Base (2)"... (tối đa 500 bài/set)!
+    let nextNum = family.length ? Math.max(...family.map((f) => f.n)) + 1 : 1;
+    while (rem.length > 0) {
+      const ch = rem.splice(0, 500);
+      const newTi = baseTitle + ' (' + nextNum + ')';
+      nextNum++;
+      st.textContent = (isEn ? '✨ Auto-creating overflow "' : '✨ Đầy 500 bài! Tự tạo tiếp "') + newTi + '" (' + ch.length + '/500)...';
+      const cr = await putOrPost(API_BASE + '/playlists?' + q, 'POST', { title: newTi, sharing: shareMode, tracks: ch });
+      if (!cr.ok) { allOk = false; break; }
+      touchedNames.push(newTi);
+      await sl(800);
+    }
+
+    return { ok: allOk, destName: touchedNames.join(', ') || dest.title };
+  };
+})();
+(() => {
+  const { API_BASE, sl, mk, getQ, setQ } = window['__SC_ENV__'];
+  const LIKES_K = '__' + 'LIKES' + '__';
+  const NEW_K = '__' + 'NEW' + '__';
+
+  window['__SC_BUILD_MULTI_BAR__'] = (multiMap, pls, drawerRefs, ctx) => {
+    const { me, q, H, st, btn, reqPl, invCache } = ctx;
+    const box = mk('div', 'display:none;flex-direction:column;gap:6px;background:#211912;border:1px solid #f50;padding:8px;border-radius:7px');
+    const infoRow = mk('div', 'display:flex;justify-content:space-between;align-items:center;gap:4px;flex-wrap:wrap');
+    const infoTxt = mk('b', 'color:#ffb380;font-size:11.5px;flex:1', '');
+    const trimBtn = mk('button', 'background:#0284c7;color:#fff;border:none;border-radius:4px;padding:2px 7px;cursor:pointer;font-size:10.5px;font-weight:700', 'Keep N...');
+    const clrBtn = mk('button', 'background:#3a3a3a;color:#ddd;border:none;border-radius:4px;padding:2px 7px;cursor:pointer;font-size:10.5px;font-weight:600', 'Unselect All');
+    infoRow.append(infoTxt, trimBtn, clrBtn);
+
+    const destBox = mk('div', 'display:none;flex-direction:column;gap:5px;background:#161616;padding:7px;border-radius:6px;border:1px solid #0a84ff');
+    const btnsRow = mk('div', 'display:flex;flex-wrap:wrap;gap:5px');
+    box.append(infoRow, destBox, btnsRow);
+
+    let curMode = '';
+    const isEn = () => (localStorage.getItem('sc_tk_lang_v1') || 'en') === 'en';
+
+    const countStats = () => {
+      let total = 0, srcs = 0;
+      const uniqueIds = Array(), seen = new Set();
+      multiMap.forEach((v) => {
+        if (v.map.size > 0) {
+          srcs++;
+          v.map.forEach((tr, id) => { total++; if (!seen.has(id)) { seen.add(id); uniqueIds.push(tr); } });
+        }
+      });
+      return { total, srcs, uniqueTracks: uniqueIds };
+    };
+
+    const updateBar = () => {
+      const s = countStats();
+      if (s.total === 0) { box.style.display = 'none'; destBox.style.display = 'none'; return; }
+      box.style.display = 'flex';
+      infoTxt.textContent = isEn() ? ('🎯 Selected: ' + s.uniqueTracks.length + ' (' + s.srcs + ' lists)') : ('🎯 Đã chọn: ' + s.uniqueTracks.length + ' bài (' + s.srcs + ' DS)');
+      trimBtn.textContent = isEn() ? '✂️ Keep N...' : '✂️ Giữ N bài...';
+      clrBtn.textContent = isEn() ? 'Unselect All' : 'Bỏ chọn hết';
+    };
+
+    trimBtn.onclick = () => {
+      const s = countStats();
+      const ans = prompt(isEn() ? ('Selected ' + s.uniqueTracks.length + ' tracks. Enter how many to KEEP:') : ('Đang chọn ' + s.uniqueTracks.length + ' bài. Nhập số bài muốn GIỮ LẠI:'), '491');
+      if (!ans) return;
+      const keepN = parseInt(ans, 10);
+      if (isNaN(keepN) || keepN < 0) return;
+      let kept = 0;
+      multiMap.forEach((v) => {
+        Array.from(v.map.keys()).forEach((id) => { if (kept < keepN) kept++; else v.map.delete(id); });
+      });
+      let seenCk = 0;
+      Array.from(document.querySelectorAll('.sc-inline-tr-cb')).forEach((c) => {
+        if (c.checked) {
+          seenCk++;
+          if (seenCk > keepN) { c.checked = false; if (c.parentElement) c.parentElement.style.background = '#1e1e1e'; }
+        }
+      });
+      updateBar();
+    };
+
+    clrBtn.onclick = () => {
+      multiMap.forEach((v) => v.map.clear());
+      document.querySelectorAll('.sc-inline-tr-cb').forEach((c) => { c.checked = false; if (c.parentElement) c.parentElement.style.background = '#1e1e1e'; });
+      updateBar();
+    };
+
+    window['__SC_WIRE_MULTI_BTNS__']({ multiMap, pls, drawerRefs, destBox, btnsRow, countStats, updateBar, isEn, LIKES_K, NEW_K, me, q, H, st, btn, reqPl, invCache, API_BASE, sl, mk, getQ, setQ, getCurMode: () => curMode, setCurMode: (m) => { curMode = m; } });
+    return { box, updateBar };
+  };
+})();
+(() => {
+  window['__SC_WIRE_MULTI_BTNS__'] = (p) => {
+    const { multiMap, pls, drawerRefs, destBox, btnsRow, countStats, updateBar, isEn, LIKES_K, NEW_K, me, q, H, st, btn, reqPl, invCache, API_BASE, sl, mk, getQ, setQ, getCurMode, setCurMode } = p;
+
+    const removePickedFromSources = async () => {
+      for (const entry of Array.from(multiMap.entries())) {
+        const srcKey = entry.at(0), meta = entry.at(1);
+        if (!meta.map.size || meta.readOnly) continue;
+        const pickedSet = new Set(meta.map.keys());
+        if (srcKey === LIKES_K) {
+          const ids = Array.from(pickedSet);
+          for (let i = 0; i < ids.length; i++) {
+            st.textContent = (isEn() ? '💔 Unliking (' : '💔 Đang bỏ Like (') + (i + 1) + '/' + ids.length + ')...';
+            const r = await fetch(API_BASE + '/users/' + me.id + '/track_likes/' + ids.at(i) + '?' + q, { method: 'DELETE', headers: H, credentials: 'include' });
+            if (r.status === 429) break;
+            await sl(320);
+          }
+        } else {
+          const dr = await fetch(API_BASE + '/playlists/' + srcKey + '?' + q, { headers: H });
+          if (dr.ok) {
+            const fp = await dr.json();
+            const remainIds = (fp.tracks || Array()).map((t) => t && t.id).filter((id) => id && !pickedSet.has(id));
+            await reqPl(API_BASE + '/playlists/' + srcKey + '?' + q, 'PUT', { tracks: remainIds });
+            const plMeta = pls.find((x) => String(x.id) === String(srcKey));
+            if (plMeta) { plMeta.track_count = remainIds.length; if (plMeta._titleSpan) plMeta._titleSpan.textContent = plMeta.title + ' (' + remainIds.length + ')'; }
+          }
+          await sl(450);
+        }
+        meta.map.clear();
+        window['__SC_CLEAR_TR_CACHE__'](srcKey);
+        const dRef = drawerRefs.get(String(srcKey));
+        if (dRef) await dRef._refresh();
+      }
+      invCache(); updateBar();
+    };
+
+    const openTransfer = (isCut) => {
+      const s = countStats(); if (!s.uniqueTracks.length) return;
+      const modeKey = isCut ? 'cut' : 'copy';
+      if (destBox.style.display === 'flex' && getCurMode() === modeKey) { destBox.style.display = 'none'; return; }
+      setCurMode(modeKey); destBox.style.display = 'flex'; destBox.style.borderColor = isCut ? '#eab308' : '#0a84ff'; destBox.innerHTML = '';
+
+      const ownPls = pls.filter((x) => !x._isLikedPl);
+      const selEl = mk('select', 'background:#111;color:#fff;border:1px solid #444;padding:5px;border-radius:5px;font-size:11.5px');
+      const optNew = mk('option', '', isEn() ? '✨ + Create New Private Playlist (Auto-splits >500)...' : '✨ + Tạo Playlist mới (Tự chia (1),(2) nếu >500)...');
+      optNew.value = NEW_K; selEl.appendChild(optNew);
+      ownPls.forEach((x) => {
+        const o = mk('option', '', '🎵 ' + x.title + ' (' + (x.track_count || 0) + '/500 — auto (1),(2))');
+        o.value = String(x.id); selEl.appendChild(o);
+      });
+      const newInp = mk('input', 'background:#111;color:#fff;border:1px solid #444;padding:5px 7px;border-radius:5px;font-size:11.5px');
+      newInp.placeholder = isEn() ? 'Enter custom playlist name...' : 'Nhập tên Playlist mới...';
+      selEl.onchange = () => { newInp.style.display = selEl.value === NEW_K ? 'block' : 'none'; };
+      if (ownPls.length > 0) { selEl.selectedIndex = 1; newInp.style.display = 'none'; }
+
+      const goBtn = btn(isCut ? (isEn() ? '✂️ Confirm Move (Auto-split >500)' : '✂️ Xác nhận Di chuyển (Tự tách >500)') : (isEn() ? '📋 Confirm Copy (Auto-split >500)' : '📋 Xác nhận Sao chép (Tự tách >500)'), isCut ? '#ca8a04' : '#16a34a', async () => {
+        const pickedIds = countStats().uniqueTracks.map((t) => t.id);
+        const targetId = selEl.value;
+        const res = await window['__SC_SMART_OVERFLOW_SAVE__']({ targetVal: targetId, customName: newInp.value, pickedIds, pls, q, H, st, reqPl, isEn: isEn() });
+        if (!res.ok) return;
+        if (targetId !== NEW_K) {
+          const dRef = drawerRefs.get(String(targetId));
+          if (dRef) await dRef._refresh();
+        }
+        if (isCut) {
+          if (targetId !== NEW_K && multiMap.has(String(targetId))) multiMap.get(String(targetId)).map.clear();
+          await removePickedFromSources();
+          st.textContent = (isEn() ? '✅ Moved into: ' : '✅ Đã Di chuyển vào: ') + res.destName;
+        } else {
+          invCache();
+          st.textContent = (isEn() ? '✅ Copied into: ' : '✅ Đã Sao chép vào: ') + res.destName;
+        }
+        destBox.style.display = 'none';
+      }, 1);
+      destBox.append(selEl, newInp, goBtn);
+    };
+
+    btnsRow.append(
+      btn('📋 Copy to...', '#0a84ff', () => openTransfer(false)),
+      btn('✂️ Cut / Move...', '#ca8a04', () => openTransfer(true)),
+      btn('❤️ Queue Like', '#f50', async () => {
+        const trs = countStats().uniqueTracks; if (!trs.length) return;
+        await setQ((await getQ()).concat(trs.slice().reverse()));
+        st.textContent = isEn() ? ('❤️ Added ' + trs.length + ' tracks to Queue!') : ('❤️ Đã đưa ' + trs.length + ' bài vào Hàng đợi!');
+      }),
+      btn('🗑️ Delete Tracks', '#c22', async () => {
+        const s = countStats(); if (!s.uniqueTracks.length) return;
+        if (!confirm(isEn() ? ('Remove ' + s.uniqueTracks.length + ' selected tracks?') : ('Xóa ' + s.uniqueTracks.length + ' bài đã chọn?'))) return;
+        await removePickedFromSources();
+        st.textContent = isEn() ? '✅ Removed selected tracks!' : '✅ Đã xóa các bài đã chọn!';
+      })
+    );
+  };
+})();
+(() => {
+  const { API_BASE, mk, getQ, setQ } = window['__SC_ENV__'];
+  const NEW_K = '__' + 'NEW' + '__';
+
+  // 1. Gắn Smart Overflow vào bên trong màn hình [Open] của Playlist thường & Liked Songs
+  window['__SC_BIND_TRACK_ACTIONS__'] = (cfg) => {
+    const { fp, pls, tracksRef, setTracks, selected, drawTracks, actBar, targetBox, q, H, st, btn, reqPl, invCache } = cfg;
+    const isEn = () => (localStorage.getItem('sc_tk_lang_v1') || 'en') === 'en';
+    let curMode = '';
+    const openTr = (isCut) => {
+      if (!selected.size) return alert(isEn() ? 'Select at least 1 track!' : 'Hãy tích chọn ít nhất 1 bài!');
+      const mkKey = isCut ? 'cut' : 'copy';
+      if (targetBox.style.display === 'flex' && curMode === mkKey) { targetBox.style.display = 'none'; return; }
+      curMode = mkKey; targetBox.style.display = 'flex'; targetBox.style.borderColor = isCut ? '#eab308' : '#0a84ff'; targetBox.innerHTML = '';
+      const selEl = mk('select', 'background:#111;color:#fff;border:1px solid #444;padding:6px;border-radius:5px;font-size:12px');
+      const optNew = mk('option', '', isEn() ? '✨ + Create New Private Playlist...' : '✨ + Tạo Playlist Riêng tư mới...');
+      optNew.value = NEW_K; selEl.appendChild(optNew);
+      pls.filter((p) => p.id !== fp.id && !p._isLikedPl).forEach((p) => {
+        const o = mk('option', '', '🎵 ' + p.title + ' (' + (p.track_count || 0) + '/500 — auto (1),(2))');
+        o.value = String(p.id); selEl.appendChild(o);
+      });
+      const newInp = mk('input', 'background:#111;color:#fff;border:1px solid #444;padding:6px;border-radius:5px;font-size:12px');
+      newInp.placeholder = isEn() ? 'Enter custom playlist name...' : 'Nhập tên Playlist mới...';
+      selEl.onchange = () => { newInp.style.display = selEl.value === NEW_K ? 'block' : 'none'; };
+      if (selEl.options.length > 1) { selEl.selectedIndex = 1; newInp.style.display = 'none'; }
+
+      const goBtn = btn(isCut ? (isEn() ? '✂️ Confirm Move (Auto-split >500)' : '✂️ Xác nhận Di chuyển') : (isEn() ? '📋 Confirm Copy (Auto-split >500)' : '📋 Xác nhận Sao chép'), isCut ? '#ca8a04' : '#16a34a', async () => {
+        const pickedIds = tracksRef().filter((t) => selected.has(t.id)).map((t) => t.id);
+        const res = await window['__SC_SMART_OVERFLOW_SAVE__']({ targetVal: selEl.value, customName: newInp.value, pickedIds, pls, q, H, st, reqPl, isEn: isEn() });
+        if (!res.ok) return;
+        if (isCut) {
+          const remain = tracksRef().filter((t) => !selected.has(t.id));
+          const delR = await reqPl(API_BASE + '/playlists/' + fp.id + '?' + q, 'PUT', { tracks: remain.map((t) => t.id) });
+          if (delR.ok) { selected.clear(); setTracks(remain); drawTracks(); }
+        }
+        invCache(); targetBox.style.display = 'none';
+        st.textContent = (isCut ? '✅ Moved into: ' : '✅ Copied into: ') + res.destName;
+      }, 1);
+      targetBox.append(selEl, newInp, goBtn);
+    };
+
+    actBar.append(
+      btn('📋 Sao chép sang...', '#0a84ff', () => openTr(false)),
+      btn('✂️ Di chuyển sang...', '#ca8a04', () => openTr(true)),
+      btn('❤️ Thêm Yêu thích', '#f50', async () => {
+        if (!selected.size) return;
+        const pk = tracksRef().filter((t) => selected.has(t.id));
+        await setQ((await getQ()).concat(pk.slice().reverse()));
+        st.textContent = '❤️ Added ' + pk.length + ' tracks to Queue!';
+      }),
+      btn('🗑️ Xóa bài chọn', '#c22', async () => {
+        if (!selected.size || !confirm('Delete ' + selected.size + ' selected tracks?')) return;
+        const rem = tracksRef().filter((t) => !selected.has(t.id));
+        const r = await reqPl(API_BASE + '/playlists/' + fp.id + '?' + q, 'PUT', { tracks: rem.map((t) => t.id) });
+        if (r.ok) { selected.clear(); setTracks(rem); invCache(); drawTracks(); st.textContent = '✅ Deleted!'; }
+      })
+    );
+  };
+
+  // 2. Chế độ Cục tẩy theo vùng: Giữ Alt+Click điểm đầu -> Alt+Shift+Click điểm cuối = LUÔN BỎ TÍCH cả vùng (Cả trên Web lẫn Pop-up)!
+  const bindAltEraser = (doc) => {
+    if (!doc || doc._altEraserReady) return;
+    doc._altEraserReady = true;
+    let altAnchor = -1;
+    doc.addEventListener('click', (e) => {
+      if (!e.altKey) return;
+      const ui = doc.getElementById('sc-tk');
+      if (!ui || !ui.contains(e.target)) return;
+      const row = e.target.closest('div, label');
+      if (!row || !ui.contains(row)) return;
+      const cb = e.target.type === 'checkbox' ? e.target : row.querySelector('input[type="checkbox"]');
+      if (!cb) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      let box = cb.parentElement;
+      while (box && box.id !== 'sc-tk' && box.style.overflowY !== 'auto') box = box.parentElement;
+      const getVis = () => Array.from((box || ui).querySelectorAll('input[type="checkbox"]')).filter((x) => x.offsetParent !== null && x.className === cb.className);
+      const vis = getVis(), idx = vis.indexOf(cb);
+      if (idx === -1) return;
+      const scTop = box ? box.scrollTop : 0;
+      const s = e.shiftKey && altAnchor !== -1 ? Math.min(altAnchor, idx) : idx;
+      const end = e.shiftKey && altAnchor !== -1 ? Math.max(altAnchor, idx) : idx;
+      for (let i = s; i <= end; i++) {
+        const item = getVis().at(i);
+        if (item && item.checked) {
+          item.checked = false;
+          if (typeof item.onchange === 'function') item.onchange({ target: item });
+          else item.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+      }
+      if (box) box.scrollTop = scTop;
+      altAnchor = idx;
+    }, true);
+  };
+  bindAltEraser(document);
+  setInterval(() => {
+    if (window.documentPictureInPicture && window.documentPictureInPicture.window) {
+      try { bindAltEraser(window.documentPictureInPicture.window.document); } catch (e) {}
+    }
+  }, 200);
+})();
